@@ -1,0 +1,96 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+env:
+  UV_VERSION: "0.12.5"
+  PYTHON_VERSION: "3.12"
+
+jobs:
+  quality:
+    name: Lint, format, types
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: astral-sh/setup-uv@c18668ad3cf93ea998bef934396af7bb5c839dc7  # v10.2.0
+        with:
+          version: ${{ env.UV_VERSION }}
+          python-version: ${{ env.PYTHON_VERSION }}
+      - run: uv sync --locked --all-extras
+      - run: uv run ruff check .
+      - run: uv run ruff format --check .
+      - run: uv run mypy .
+
+  test:
+    name: Tests (PostgreSQL)
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    services:
+      postgres:
+        image: postgres:17
+        env:
+          POSTGRES_USER: impactx
+          POSTGRES_PASSWORD: ci-only-password
+          POSTGRES_DB: impactx
+        ports: ["5432:5432"]
+        options: >-
+          --health-cmd "pg_isready -U impactx"
+          --health-interval 5s --health-timeout 5s --health-retries 10
+    env:
+      DATABASE_URL: postgres://impactx:ci-only-password@localhost:5432/impactx
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: astral-sh/setup-uv@c18668ad3cf93ea998bef934396af7bb5c839dc7  # v10.2.0
+        with:
+          version: ${{ env.UV_VERSION }}
+          python-version: ${{ env.PYTHON_VERSION }}
+      - run: uv sync --locked --all-extras
+      - name: Migrations are complete
+        run: uv run python manage.py makemigrations --check --dry-run
+        env:
+          DJANGO_SETTINGS_MODULE: config.settings.test
+      - run: uv run pytest
+
+  security:
+    name: Dependency audit & deploy checks
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: astral-sh/setup-uv@c18668ad3cf93ea998bef934396af7bb5c839dc7  # v10.2.0
+        with:
+          version: ${{ env.UV_VERSION }}
+          python-version: ${{ env.PYTHON_VERSION }}
+      - run: uv sync --locked --all-extras
+      - name: Audit locked dependencies for known vulnerabilities
+        run: |
+          uv export --locked --all-extras --no-dev --format requirements-txt > requirements-audit.txt
+          uv run pip-audit --strict --requirement requirements-audit.txt --disable-pip
+      - name: Django deployment checklist with production settings (placeholder values)
+        env:
+          DJANGO_SETTINGS_MODULE: config.settings.production
+          DJANGO_SECRET_KEY: ci-placeholder-${{ github.run_id }}-not-a-real-secret-0123456789abcdefghij
+          DJANGO_ALLOWED_HOSTS: impactx.example.test
+          DATABASE_URL: postgres://placeholder:placeholder@localhost:5432/placeholder
+          REDIS_URL: redis://localhost:6379/0
+          DJANGO_ADMIN_URL_PATH: ci-admin-placeholder
+        run: |
+          uv run python manage.py check --deploy --fail-level WARNING
+          uv run python manage.py collectstatic --noinput

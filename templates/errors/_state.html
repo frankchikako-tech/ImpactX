@@ -1,0 +1,14 @@
+{% extends "base.html" %}
+{% load ui %}
+{% block meta_description %}{% endblock %}
+{% block content %}
+<section class="state container" aria-labelledby="state-title">
+  <div class="state__inner">
+    <span class="state__icon{% block icon_variant %}{% endblock %}" aria-hidden="true">{% block state_icon %}{% icon "info" %}{% endblock %}</span>
+    <h1 id="state-title" class="heading-xl">{% block state_title %}{% endblock %}</h1>
+    <p class="lede">{% block state_body %}{% endblock %}</p>
+    <div class="btn-row">{% block state_actions %}<a class="btn btn--primary" href="{% url 'public:home' %}">Go to the home page</a>{% endblock %}</div>
+    {% if request_id %}<p class="state__code">Reference: {{ request_id }}</p>{% endif %}
+  </div>
+</section>
+{% endblock %}

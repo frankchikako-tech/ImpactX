@@ -1,0 +1,7 @@
+{% extends "errors/_state.html" %}
+{% load ui %}
+{% block title %}Request not understood · ImpactX{% endblock %}
+{% block icon_variant %} state__icon--danger{% endblock %}
+{% block state_icon %}{% icon "alert" %}{% endblock %}
+{% block state_title %}We couldn't process that request{% endblock %}
+{% block state_body %}Something about the request was invalid. Please go back and try again.{% endblock %}

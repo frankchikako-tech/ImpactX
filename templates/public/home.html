@@ -1,0 +1,326 @@
+{% extends "base.html" %}
+{% load static ui %}
+
+{% block title %}ImpactX — Build a venture on evidence{% endblock %}
+
+{% block extra_head %}
+  <link rel="stylesheet" href="{% static 'css/home.css' %}">
+{% endblock %}
+
+{% block content %}
+
+{# ================================================================ HERO #}
+<section class="hero" aria-labelledby="hero-title">
+  <div class="container hero__grid">
+    <div class="hero__copy">
+      <p class="eyebrow">For young Nigerian founders</p>
+      <h1 id="hero-title" class="display">Build a venture on <em>evidence</em>, not guesswork.</h1>
+      <p class="lede">
+        ImpactX is a structured venture-building programme. You move from a first idea to a growing
+        business one verified step at a time, with mentors, practical tools and an honest record of
+        your progress.
+      </p>
+      <div class="btn-row">
+        <a class="btn btn--primary" href="#journey">See the founder journey {% icon "arrow-right" %}</a>
+        <a class="btn" href="#funding">How funding decisions work</a>
+      </div>
+      <p class="hero__note small muted">
+        {% icon "info" %}
+        <span>Founder registration is not open yet. We are building ImpactX carefully, starting with BYU-Pathway students in Nigeria.</span>
+      </p>
+    </div>
+
+    {# Illustrative product preview. Clearly labelled; contains no real founder data. #}
+    <figure class="record card card--raised" aria-labelledby="record-caption">
+      <div class="record__head">
+        <div>
+          <p class="record__kicker">Venture record</p>
+          <p class="record__title">Example venture</p>
+        </div>
+        <span class="badge badge--neutral">Illustration</span>
+      </div>
+
+      <div class="record__progress" role="img" aria-label="Example progress: Open and Validate complete, Build in progress, three stages remaining">
+        {% for stage in stages %}
+          <span class="record__seg{% if stage.number <= 2 %} is-done{% elif stage.number == 3 %} is-current{% endif %}"></span>
+        {% endfor %}
+      </div>
+      <div class="record__stages" aria-hidden="true">
+        {% for stage in stages %}<span{% if stage.number == 3 %} class="is-current"{% endif %}>{{ stage.name }}</span>{% endfor %}
+      </div>
+
+      <ul class="record__list">
+        <li>
+          <span class="record__icon record__icon--ok">{% icon "check" %}</span>
+          <span class="record__item">Customer interviews<small>Validate · evidence submitted</small></span>
+          <span class="badge badge--success">Verified</span>
+        </li>
+        <li>
+          <span class="record__icon record__icon--ok">{% icon "check" %}</span>
+          <span class="record__item">Pricing experiment<small>Validate · results recorded</small></span>
+          <span class="badge badge--success">Verified</span>
+        </li>
+        <li>
+          <span class="record__icon record__icon--wait">{% icon "clock" %}</span>
+          <span class="record__item">MVP milestone plan<small>Build · awaiting a reviewer</small></span>
+          <span class="badge badge--warning">In review</span>
+        </li>
+        <li>
+          <span class="record__icon">{% icon "draft" %}</span>
+          <span class="record__item">Business model<small>Build · founder draft</small></span>
+          <span class="badge badge--neutral">Draft</span>
+        </li>
+      </ul>
+
+      <figcaption id="record-caption" class="record__caption">
+        {% icon "lock" %} Private to the founder and assigned reviewers. Illustration only, not a real venture.
+      </figcaption>
+    </figure>
+  </div>
+</section>
+
+{# ============================================================ JOURNEY #}
+<section id="journey" class="section section--sunken" aria-labelledby="journey-title">
+  <div class="container">
+    <div class="section-head">
+      <p class="eyebrow">The founder journey</p>
+      <h2 id="journey-title" class="heading-xl">Six stages. Each one earned with evidence.</h2>
+      <p class="lede">
+        Every stage asks one honest question. You answer it with real work, and a person reviews
+        that work before you move on. Nobody skips ahead on a good pitch alone.
+      </p>
+    </div>
+
+    <ol class="journey">
+      {% for stage in stages %}
+      <li class="journey__stage" id="stage-{{ stage.slug }}">
+        <div class="journey__marker" aria-hidden="true">{{ stage.number|stringformat:"02d" }}</div>
+        <article class="journey__card card">
+          <header class="journey__head">
+            <h3 class="heading-md">{{ stage.name }}</h3>
+            <p class="journey__question">{{ stage.question }}</p>
+          </header>
+          <p class="muted">{{ stage.summary }}</p>
+          <ul class="journey__activities" aria-label="Key activities">
+            {% for activity in stage.activities %}<li>{{ activity }}</li>{% endfor %}
+          </ul>
+          <dl class="journey__meta">
+            <div>
+              <dt>{% icon "file" %} Evidence</dt>
+              <dd>{{ stage.evidence }}</dd>
+            </div>
+            <div>
+              <dt>{% icon "shield" %} Gate</dt>
+              <dd>{{ stage.gate }}</dd>
+            </div>
+          </dl>
+        </article>
+      </li>
+      {% endfor %}
+    </ol>
+  </div>
+</section>
+
+{# ============================================================= TRACKS #}
+<section id="tracks" class="section" aria-labelledby="tracks-title">
+  <div class="container">
+    <div class="section-head">
+      <p class="eyebrow">Business tracks</p>
+      <h2 id="tracks-title" class="heading-xl">Different ventures need different paths.</h2>
+      <p class="lede">
+        Every founder follows the same evidence-first journey. Your track decides how progress is
+        measured and which mentors and specialists support you.
+      </p>
+    </div>
+
+    <div class="tracks">
+      {% for track in tracks %}
+      <article class="track card track--{{ track.slug }}">
+        <div class="track__icon" aria-hidden="true">
+          {% if track.slug == "venture" %}{% icon "rocket" %}{% elif track.slug == "business" %}{% icon "store" %}{% else %}{% icon "heart" %}{% endif %}
+        </div>
+        <h3 class="heading-md">{{ track.name }}</h3>
+        <p class="track__tagline">{{ track.tagline }}</p>
+        <p class="muted">{{ track.description }}</p>
+        <dl class="track__meta">
+          <div><dt>Built for</dt><dd>{{ track.for_whom }}</dd></div>
+          <div><dt>Success looks like</dt><dd>{{ track.success }}</dd></div>
+        </dl>
+      </article>
+      {% endfor %}
+    </div>
+  </div>
+</section>
+
+{# ======================================================= HOW IT WORKS #}
+<section id="evidence" class="section section--sunken" aria-labelledby="evidence-title">
+  <div class="container evidence">
+    <div class="evidence__intro">
+      <p class="eyebrow">How it works</p>
+      <h2 id="evidence-title" class="heading-xl">Progress you can prove.</h2>
+      <p class="lede">
+        ImpactX turns building a business into a clear loop. Over time your verified work becomes
+        a record that mentors, partners and funders can trust, and that you control.
+      </p>
+    </div>
+
+    <ol class="loop">
+      <li class="loop__step">
+        <span class="loop__num" aria-hidden="true">1</span>
+        <div>
+          <h3 class="loop__title">Do the work</h3>
+          <p class="muted">Interview customers, run experiments and build, guided by stage-by-stage tools.</p>
+        </div>
+      </li>
+      <li class="loop__step">
+        <span class="loop__num" aria-hidden="true">2</span>
+        <div>
+          <h3 class="loop__title">Record your evidence</h3>
+          <p class="muted">Upload notes, results and documents to your private venture workspace.</p>
+        </div>
+      </li>
+      <li class="loop__step">
+        <span class="loop__num" aria-hidden="true">3</span>
+        <div>
+          <h3 class="loop__title">A person reviews it</h3>
+          <p class="muted">Trained reviewers and mentors check what you submitted and give you specific feedback.</p>
+        </div>
+      </li>
+      <li class="loop__step">
+        <span class="loop__num" aria-hidden="true">4</span>
+        <div>
+          <h3 class="loop__title">Progress and repeat</h3>
+          <p class="muted">Verified work moves you forward and builds a venture history you own.</p>
+        </div>
+      </li>
+    </ol>
+  </div>
+</section>
+
+{# ========================================================= PRINCIPLES #}
+<section id="principles" class="section" aria-labelledby="principles-title">
+  <div class="container">
+    <div class="section-head">
+      <p class="eyebrow">Our principles</p>
+      <h2 id="principles-title" class="heading-xl">Built to be trusted with your venture.</h2>
+    </div>
+    <div class="principles">
+      {% for principle in principles %}
+      <article class="principle">
+        <span class="principle__icon" aria-hidden="true">
+          {% cycle "check-circle" "eye-off" "users" "scale" as principle_icon silent %}{% icon principle_icon %}
+        </span>
+        <h3 class="heading-md">{{ principle.title }}</h3>
+        <p class="muted">{{ principle.body }}</p>
+      </article>
+      {% endfor %}
+    </div>
+  </div>
+</section>
+
+{# ================================================================= AI #}
+<section id="ai" class="section section--inverse" aria-labelledby="ai-title">
+  <div class="container ai">
+    <div class="ai__intro">
+      <p class="eyebrow">AI, used responsibly</p>
+      <h2 id="ai-title" class="heading-xl">AI that coaches, and never decides.</h2>
+      <p class="lede">
+        ImpactX is designed with AI tools that help founders think more clearly and work faster.
+        These tools will roll out gradually, each one restricted to the data it is allowed to see.
+      </p>
+      <p class="pill ai__status"><span class="status-dot" aria-hidden="true"></span>AI features are planned, not yet available</p>
+    </div>
+    <div class="ai__columns">
+      <div class="ai__col">
+        <h3 class="ai__col-title">{% icon "sparkle" %} What AI will help with</h3>
+        <ul class="ai__list">
+          <li>Preparing customer interview questions and spotting patterns in your notes</li>
+          <li>Drafting business models and plans for you to edit</li>
+          <li>Pointing out gaps in your evidence before you submit it</li>
+          <li>Helping mentors prepare for sessions with you</li>
+        </ul>
+      </div>
+      <div class="ai__col ai__col--never">
+        <h3 class="ai__col-title">{% icon "lock" %} What AI will never do</h3>
+        <ul class="ai__list">
+          <li>Decide on funding, eligibility or progression</li>
+          <li>Mark evidence as verified</li>
+          <li>See another venture's private data</li>
+          <li>Take irreversible actions on your account</li>
+        </ul>
+      </div>
+    </div>
+  </div>
+</section>
+
+{# ============================================================ FUNDING #}
+<section id="funding" class="section" aria-labelledby="funding-title">
+  <div class="container container--narrow funding">
+    <p class="eyebrow">Funding transparency</p>
+    <h2 id="funding-title" class="heading-xl">Clear about money from day one.</h2>
+    <div class="notice notice--warning" role="note">
+      {% icon "alert" %}
+      <p><strong>Funding is never guaranteed.</strong> Taking part in ImpactX does not entitle any founder to funding or investment.</p>
+    </div>
+    <div class="funding__body stack">
+      <p>
+        Some ventures that reach the <strong>Fund</strong> stage may apply for intensive support or
+        funding. Each application is assessed by a panel of people against published criteria and
+        the founder's evidence history.
+      </p>
+      <p>Whether a venture receives funding depends on:</p>
+      <ul class="checklist">
+        <li>{% icon "check" %} meeting the eligibility criteria for that funding opportunity</li>
+        <li>{% icon "check" %} the quality of the evidence and the application</li>
+        <li>{% icon "check" %} the decision of a human review panel</li>
+        <li>{% icon "check" %} how much capital is available at the time</li>
+      </ul>
+      <p class="muted">
+        Criteria, amounts and terms for each opportunity will be published before applications
+        open. ImpactX does not currently offer funding.
+      </p>
+    </div>
+  </div>
+</section>
+
+{# ======================================================== ELIGIBILITY #}
+<section id="eligibility" class="section section--sunken" aria-labelledby="eligibility-title">
+  <div class="container eligibility">
+    <div>
+      <p class="eyebrow">Who it's for</p>
+      <h2 id="eligibility-title" class="heading-xl">Starting with BYU-Pathway students in Nigeria.</h2>
+    </div>
+    <div class="stack">
+      <p class="lede">
+        Our first group is BYU-Pathway students in Nigeria. ImpactX is also open to other eligible
+        young Nigerian founders who are ready to do the work.
+      </p>
+      <p class="muted">
+        We will publish the full eligibility criteria, the application process and our privacy
+        notice before founder registration opens. Until then, we do not collect any personal
+        information on this site.
+      </p>
+    </div>
+  </div>
+</section>
+
+{# ================================================================ CTA #}
+<section class="section cta" aria-labelledby="cta-title">
+  <div class="container">
+    <div class="cta__panel">
+      <div class="stack">
+        <h2 id="cta-title" class="heading-xl">Ready when you are.</h2>
+        <p class="lede">
+          Founder registration opens in a later release. In the meantime, read through the journey
+          and start thinking about the problem you want to solve.
+        </p>
+      </div>
+      <div class="btn-row">
+        <a class="btn btn--on-dark" href="#journey">Explore the journey {% icon "arrow-right" %}</a>
+        <a class="btn btn--ghost cta__ghost" href="#tracks">Compare tracks</a>
+      </div>
+    </div>
+  </div>
+</section>
+
+{% endblock %}

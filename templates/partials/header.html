@@ -1,0 +1,36 @@
+{% load static ui %}
+<header class="site-header">
+  <div class="container site-header__inner">
+    <a class="brand" href="{% url 'public:home' %}" aria-label="ImpactX home">
+      <img class="brand__mark" src="{% static 'img/logo-mark.svg' %}" alt="" width="32" height="32">
+      <span>Impact<span class="brand__x">X</span></span>
+    </a>
+    <nav class="site-nav" aria-label="Primary">
+      <ul>
+        <li><a href="{% url 'public:home' %}#journey">Founder journey</a></li>
+        <li><a href="{% url 'public:home' %}#tracks">Tracks</a></li>
+        <li><a href="{% url 'public:home' %}#evidence">How it works</a></li>
+        <li><a href="{% url 'public:home' %}#funding">Funding</a></li>
+        <li><a href="{% url 'public:home' %}#eligibility">Who it's for</a></li>
+      </ul>
+    </nav>
+    <div class="site-header__actions">
+        <span class="pill"><span class="status-dot" aria-hidden="true"></span>Registration opening soon</span>
+    </div>
+    <details class="mobile-menu">
+      <summary aria-label="Menu">
+        <span class="mobile-menu__icon-open">{% icon "menu" %}</span>
+        <span class="mobile-menu__icon-close">{% icon "close" %}</span>
+      </summary>
+      <nav class="mobile-menu__panel" aria-label="Mobile">
+        <ul>
+          <li><a href="{% url 'public:home' %}#journey">Founder journey</a></li>
+          <li><a href="{% url 'public:home' %}#tracks">Tracks</a></li>
+          <li><a href="{% url 'public:home' %}#evidence">How it works</a></li>
+          <li><a href="{% url 'public:home' %}#funding">Funding</a></li>
+          <li><a href="{% url 'public:home' %}#eligibility">Who it's for</a></li>
+        </ul>
+      </nav>
+    </details>
+  </div>
+</header>

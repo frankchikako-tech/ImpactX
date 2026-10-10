@@ -1,0 +1,35 @@
+{% load static %}
+<footer class="site-footer">
+  <div class="container">
+    <div class="site-footer__grid">
+      <div class="stack">
+        <a class="brand" href="{% url 'public:home' %}">
+          <img class="brand__mark" src="{% static 'img/logo-mark.svg' %}" alt="" width="32" height="32">
+          <span>Impact<span class="brand__x">X</span></span>
+        </a>
+        <p>An evidence-first venture-building platform for young Nigerian founders.</p>
+        <p>Funding and support are subject to eligibility, review and availability. They are never guaranteed.</p>
+      </div>
+      <div>
+        <p class="site-footer__title">Platform</p>
+        <ul class="site-footer__links">
+          <li><a href="{% url 'public:home' %}#journey">Founder journey</a></li>
+          <li><a href="{% url 'public:home' %}#tracks">Business tracks</a></li>
+          <li><a href="{% url 'public:home' %}#evidence">How it works</a></li>
+        </ul>
+      </div>
+      <div>
+        <p class="site-footer__title">Trust</p>
+        <ul class="site-footer__links">
+          <li><a href="{% url 'public:home' %}#funding">Funding transparency</a></li>
+          <li><a href="{% url 'public:home' %}#principles">Privacy principles</a></li>
+          <li><a href="{% url 'public:home' %}#eligibility">Eligibility</a></li>
+        </ul>
+      </div>
+    </div>
+    <div class="site-footer__base">
+      <p>&copy; {% now "Y" %} ImpactX. In active development.</p>
+      <p>No founder data is collected on this site yet.</p>
+    </div>
+  </div>
+</footer>

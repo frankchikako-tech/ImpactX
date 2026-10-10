@@ -1,0 +1,6 @@
+{% extends "errors/_state.html" %}
+{% load ui %}
+{% block title %}Session check failed · ImpactX{% endblock %}
+{% block state_icon %}{% icon "shield" %}{% endblock %}
+{% block state_title %}Your form could not be verified{% endblock %}
+{% block state_body %}For your security, we couldn't confirm this form came from ImpactX. This can happen if the page was open for a long time. Refresh the page and try again.{% endblock %}

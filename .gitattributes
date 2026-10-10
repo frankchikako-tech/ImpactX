@@ -1,0 +1,4 @@
+# Normalise line endings in the repository regardless of contributors' settings.
+* text=auto eol=lf
+*.woff2 binary
+*.png binary

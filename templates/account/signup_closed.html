@@ -1,0 +1,15 @@
+{% extends "account/base_entrance.html" %}
+{% load allauth ui %}
+{% block head_title %}Registration is not open yet{% endblock head_title %}
+{% block content %}
+  <span class="state__icon" aria-hidden="true">{% icon "clock" %}</span>
+  {% element h1 %}Registration is not open yet{% endelement %}
+  {% element p %}
+    Founder registration will open once our identity and privacy safeguards have been
+    reviewed. We will publish eligibility criteria and our privacy notice first.
+  {% endelement %}
+  <div class="btn-row">
+    <a class="btn btn--primary" href="{% url 'public:home' %}#journey">Explore the founder journey</a>
+    <a class="btn" href="{% url 'account_login' %}">Sign in</a>
+  </div>
+{% endblock content %}

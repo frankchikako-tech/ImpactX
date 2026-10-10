@@ -1,0 +1,17 @@
+{% extends "allauth/layouts/manage.html" %}
+{% block head_title %}Profile{% endblock %}
+{% block content %}
+<header class="page-head">
+  <p class="eyebrow">Profile</p>
+  <h1 class="heading-xl">Your details</h1>
+  <p class="lede">We only ask for what we need. Your email address is managed on the Email address page.</p>
+</header>
+<section class="card form-card">
+  <form method="post" class="form">
+    {% csrf_token %}
+    {% for hidden in form.hidden_fields %}{{ hidden }}{% endfor %}
+    {% for field in form.visible_fields %}{% include "components/field.html" %}{% endfor %}
+    <div class="form__actions"><button class="btn btn--primary" type="submit">Save changes</button></div>
+  </form>
+</section>
+{% endblock %}

@@ -1,0 +1,22 @@
+{% extends "base.html" %}
+{% load ui %}
+{% block title %}{% block page_title %}{% endblock %} · Staff console · ImpactX{% endblock %}
+{% block meta_description %}{% endblock %}
+{% block main %}
+<div class="container app-layout">
+  <nav class="app-nav" aria-label="Staff console">
+    <p class="app-nav__title">Staff console</p>
+    <ul>
+      {% url 'access:users' as users_url %}{% url 'access:audit' as audit_url %}
+      <li><a href="{{ users_url }}"{% if nav_section == "people" %} aria-current="page"{% endif %}>{% icon "users" %} People</a></li>
+      {% if can_view_audit %}<li><a href="{{ audit_url }}"{% if nav_section == "audit" %} aria-current="page"{% endif %}>{% icon "shield" %} Audit log</a></li>{% endif %}
+      <li><a href="{% url 'accounts:dashboard' %}">{% icon "compass" %} Your account</a></li>
+    </ul>
+    <form method="post" action="{% url 'account_logout' %}" class="app-nav__logout">
+      {% csrf_token %}
+      <button type="submit" class="btn btn--ghost btn--block">Sign out</button>
+    </form>
+  </nav>
+  <div class="app-content">{% block content %}{% endblock %}</div>
+</div>
+{% endblock %}

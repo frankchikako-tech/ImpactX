@@ -56,3 +56,18 @@ def test_password_policy_rejects_short_and_common_passwords():
     with pytest.raises(ValidationError):
         validate_password("password1234")
     validate_password("correct-horse-battery-staple-42")
+
+
+def test_password_policy_has_no_composition_rules_and_allows_long_passphrases():
+    from django.contrib.auth.password_validation import validate_password
+
+    validate_password("482915736048271593")  # digits only: allowed (ASVS V6.2.5)
+    validate_password("correct horse battery staple " * 3)  # >64 chars allowed (V6.2.9)
+
+
+def test_password_policy_rejects_context_words():
+    from django.contrib.auth.password_validation import validate_password
+
+    for password in ("MyImpactXpassword", "byu-pathway-2026!", "Pathway-founder-22"):
+        with pytest.raises(ValidationError):
+            validate_password(password)

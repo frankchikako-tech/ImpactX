@@ -9,5 +9,6 @@ def site(request: HttpRequest) -> dict[str, Any]:
     return {
         "SITE_NAME": settings.SITE_NAME,
         "ENVIRONMENT": settings.ENVIRONMENT,
+        "SIGNUP_ENABLED": settings.SIGNUP_ENABLED,
         "request_id": getattr(request, "request_id", ""),
     }

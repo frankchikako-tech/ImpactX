@@ -13,22 +13,29 @@ custom user model · JSON logging with redaction · health probes · safe error 
 design system and landing page · AI gateway interfaces (disabled) · tests · CI (lint,
 types, PostgreSQL tests, pip-audit, deploy check).
 
-## Phase 2 — Identity, access control and audit
+## Phase 2 — Identity, access control and audit ✅ (2026-10-10)
 
-- Approve ADR-011; integrate django-allauth: signup (behind a feature flag), email
-  verification, login, logout, password reset and change, throttling, enumeration-safe
-  responses.
-- MFA (TOTP and WebAuthn), mandatory for staff, reviewer and admin roles; admin access
-  requires MFA.
-- Role and permission model: `Role`, `VentureMembership` (owner, member), staff roles
-  (support, reviewer, programme manager, admin); central `can(user, action, obj)` service;
-  ownership-scoped querysets.
-- Append-only `audit` module recording sign-in events, permission changes, admin actions
-  and data access to private resources.
-- Account self-service: profile, data export (JSON), account deletion request flow with a
-  grace period.
-- Branded auth pages, onboarding flow and empty dashboard shells (founder, staff).
-- Secret scanning in CI; authorisation test-matrix pattern.
+Done: django-allauth (sign-up behind a flag, off by default; mandatory verification;
+login and logout; single-use reset links; password change; enumeration-safe responses;
+safe redirects) · layered Redis rate limits that fail closed · six code-defined roles,
+`has_perm` and `can()`, object policies, 404-on-deny, audited privilege services, staff
+console, administrator-only Django admin, `bootstrap_administrator` · append-only audit
+trail with a PostgreSQL trigger · branded auth, account and staff pages · ASVS 5.0.0
+mapping with exact IDs.
+
+Carried forward: MFA (ADR-016), `VentureMembership` (with ventures), data export and
+account deletion, secret scanning in CI, idle timeout (D12), session list, breached
+passwords (D11).
+
+## Phase 2b — Privileged-account hardening (next)
+
+- **MFA** with allauth's `mfa` module: TOTP and recovery codes, WebAuthn as an option.
+  Mandatory for Administrator and Staff (and Reviewer once it exists), enforced at login
+  and before privileged actions.
+- Self-service session list and sign-out of other sessions (ASVS 7.5.2); an admin
+  action to end a user's sessions without suspending them (7.4.5).
+- Idle timeout per D12.
+- Secret scanning in CI; first run of CI on PostgreSQL once a remote exists.
 
 ## Phase 3 — Venture workspace and evidence
 

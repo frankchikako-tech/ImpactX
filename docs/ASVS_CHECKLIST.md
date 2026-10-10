@@ -1,58 +1,144 @@
-# OWASP ASVS 5.0.0 — preliminary verification checklist
+# OWASP ASVS 5.0.0 verification checklist
 
-Target level: **ASVS Level 2** for the whole platform (it will process sensitive personal
-and commercial data), with **Level 3** controls for administrative functions and audit
-logging.
+**Source:** requirement IDs and wording are taken from the official OWASP ASVS 5.0.0
+release CSV (`OWASP_Application_Security_Verification_Standard_5.0.0_en.csv`, GitHub
+release `v5.0.0_release`, 2025-05-30; SHA-256 `6124dba1…6cd5`), retrieved 2026-10-10.
+**Target:** Level 2 overall; Level 3 for administration and audit.
+**Last updated:** Phase 2, 2026-10-10.
 
-This is a *preliminary, chapter-level* mapping made in Phase 1. It records what exists
-now and the evidence for it. **Action for Phase 2:** map each row to the exact
-requirement IDs in the official ASVS 5.0.0 document
-(https://github.com/OWASP/ASVS/tree/v5.0.0) and add any requirements not yet covered.
-Requirement IDs are deliberately not quoted here until that verbatim mapping is done.
+**Status key**
 
-Status: ✅ Implemented with evidence · 🟡 Partial · ⏳ Planned (phase) · ➖ Not applicable yet
+- ✅ **Implemented & tested**: an automated test (cited) exercises the control.
+- 🟢 **Implemented (config / by design)**: in place and inspectable, but no dedicated test.
+- 🟡 **Partial**: part of the requirement is met; the gap is stated.
+- ⛔ **Outstanding**: not implemented; the dependency is stated.
+- ➖ **N/A**: the feature does not exist in ImpactX.
 
-| ASVS 5.0.0 chapter | Control in ImpactX | Status | Evidence |
-|---|---|---|---|
-| **V1 Encoding & Sanitization** | Context-aware output encoding via Django auto-escaping; no `mark_safe` on user data | ✅ | Templates; ruff `S308` lint; `apps/core/templatetags/ui.py` uses a fixed allowlist |
-| | Parameterised queries only | ✅ | ORM only; ruff `S608`; CLAUDE.md rule 5 |
-| | Untrusted text escaped before being placed in LLM prompts | ✅ | `tests/test_ai_gateway.py::test_untrusted_content_cannot_break_out_of_its_data_block` |
-| **V2 Validation & Business Logic** | Server-side validation; safe-method-only public views | 🟡 | `test_public.py::test_public_pages_reject_writes`; forms arrive in P2 |
-| | Anti-automation and rate limits on business flows | ⏳ P2 | Redis mandatory in prod (`test_settings.py`) |
-| **V3 Web Frontend Security** | Strict CSP, no unsafe-inline/eval, no third-party origins | ✅ | `test_security_headers.py::test_strict_content_security_policy` |
-| | X-Content-Type-Options, Referrer-Policy, COOP, CORP, Permissions-Policy, frame-ancestors/XFO | ✅ | `test_security_headers.py::test_standard_security_headers` |
-| | HSTS (1 year, includeSubDomains); cookie `Secure`, `HttpOnly`, `SameSite`, `__Host-` | ✅ | `test_settings.py::test_valid_production_config_loads_with_secure_defaults`; `test_session_and_csrf_cookies_are_http_only` |
-| | CSRF protection | ✅ | `CsrfViewMiddleware` in `config/settings/base.py`; custom failure view |
-| | No inline script/handlers in templates | ✅ | `test_public.py::test_home_has_no_inline_scripts_or_styles` |
-| **V4 API & Web Service** | — | ➖ | No API yet; health endpoints reveal no internals (`test_health.py`) |
-| **V5 File Handling** | Request and upload size limits | 🟡 | `test_settings.py::test_request_size_limits_are_set` |
-| | Type/content validation, private storage, signed URLs, malware scan | ⏳ P3 | THREAT_MODEL §4.4 |
-| **V6 Authentication** | Argon2id primary hasher | ✅ | `test_settings.py::test_argon2_is_primary_hasher_outside_tests`; deploy check `impactx.E003` |
-| | Password length ≥ 12, common-password checks | ✅ | `test_accounts.py::test_password_policy_rejects_short_and_common_passwords` |
-| | Breached-password check, throttling, MFA, secure recovery, enumeration resistance | ⏳ P2 | ADR-011 |
-| **V7 Session Management** | Bounded session lifetime (12h); rotation on login (framework) | 🟡 | `config/settings/base.py` |
-| | Logout and password-change invalidation; session listing | ⏳ P2 | |
-| | Authenticated responses not cached | ✅ | `test_security_headers.py::test_authenticated_responses_are_not_cached` |
-| **V8 Authorization** | Privilege flags cannot be set via the user-creation path | ✅ | `test_accounts.py::test_create_user_cannot_escalate_privileges` |
-| | Non-enumerable public identifiers | ✅ | `User.public_id` UUID; `test_accounts.py` |
-| | Object-level authorisation and role separation | ⏳ P2 | CLAUDE.md rule 1; THREAT_MODEL §4.2 |
-| | AI tool authorisation and least privilege | ✅ | `test_ai_gateway.py::test_tools_require_explicit_grant`, `test_consequential_tools_cannot_be_registered` |
-| **V9 Self-contained Tokens** | — | ➖ | No JWTs; server-side sessions only |
-| **V10 OAuth & OIDC** | — | ➖ | Revisit if social login or SSO is added |
-| **V11 Cryptography** | Framework crypto only; strong secret key enforced; key rotation via fallbacks | ✅ | `test_settings.py::test_production_refuses_unsafe_configuration` |
-| **V12 Secure Communication** | HTTPS redirect, HSTS, TLS to PostgreSQL by default | ✅ | `production.py` (`SECURE_SSL_REDIRECT`, `sslmode=require`); test above |
-| **V13 Configuration** | Production fails closed on missing or unsafe config; DEBUG impossible in prod | ✅ | `test_settings.py` (11 negative cases) |
-| | Secrets only from the environment; placeholder `.env.example`; `.gitignore` | ✅ | Repo files; review |
-| | Dependency audit, lockfile with hashes, cooldown, SHA-pinned actions | ✅ | CI `security` job; `pip-audit` run 2026-10-10: no known vulnerabilities |
-| | `manage.py check --deploy` clean | ✅ | CI step; run locally 2026-10-10: 0 issues (1 documented silence, ADR-008) |
-| | Separate admin path; admin MFA | 🟡 | Non-default path enforced in prod; MFA ⏳ P2 |
-| **V14 Data Protection** | No personal data collected in Phase 1 | ✅ | `test_public.py::test_home_collects_no_personal_data` |
-| | `Cache-Control: no-store` for authenticated pages | ✅ | See V7 |
-| | Retention, deletion, export, consent for journals | ⏳ P2/P5 | ROADMAP |
-| **V15 Secure Coding & Architecture** | Documented architecture, threat model and module boundaries | ✅ | `docs/` |
-| | Type checking and security linting | ✅ | CI `quality` job (mypy strict, ruff `S`) |
-| **V16 Security Logging & Error Handling** | Structured logs with request IDs; secret redaction | ✅ | `test_logging.py` |
-| | Log-injection-safe correlation IDs | ✅ | `test_security_headers.py::test_unsafe_upstream_request_id_is_replaced` |
-| | Generic error pages with no stack traces or internals | ✅ | `test_public.py::test_custom_404_is_safe`; `test_health.py::test_readiness_reports_unavailable_without_leaking_details` |
-| | Security event logging and tamper-resistant audit trail | ⏳ P2 | |
-| **V17 WebRTC** | — | ➖ | Not used |
+No item is marked as independently verified: all evidence comes from the project's own
+tests. Tests marked "PostgreSQL only" run in CI, which has not run yet because no remote
+is configured.
+
+Test paths below are relative to `tests/`.
+
+## V6 Authentication
+
+| ID | L | Requirement (short) | Status | Evidence / gap |
+|---|---|---|---|---|
+| V6.1.1 | 1 | Documented anti-automation for credential attacks | ✅ | ARCHITECTURE §3a "Rate limiting", ADR-015; `test_rate_limits.py` |
+| V6.1.2 | 2 | Documented context-specific word list | ✅ | `apps/accounts/validators.py` `CONTEXT_WORDS`; SECURITY §4 |
+| V6.1.3 | 2 | All authentication pathways documented | 🟢 | Single pathway documented in ARCHITECTURE §3a |
+| V6.2.1 | 1 | Minimum length ≥ 8 (15 recommended) | ✅ | Min 12 (ADR-017 deviation from 15): `test_accounts.py::test_password_policy_rejects_short_and_common_passwords` |
+| V6.2.2 | 1 | Users can change their password | ✅ | `test_auth_flows.py::test_password_change_invalidates_other_sessions` |
+| V6.2.3 | 1 | Change requires current and new password | ✅ | `test_auth_flows.py::test_password_change_requires_current_password` |
+| V6.2.4 | 1 | Check against ≥ 3000 common passwords | ✅ | Django `CommonPasswordValidator` (about 20,000 entries): `test_accounts.py`, `test_auth_flows.py::test_weak_passwords_rejected_on_change` |
+| V6.2.5 | 1 | No composition rules | ✅ | `NumericPasswordValidator` removed: `test_accounts.py::test_password_policy_has_no_composition_rules_and_allows_long_passphrases` |
+| V6.2.6 | 1 | Password fields use `type=password` | ✅ | `test_auth_flows.py::test_password_inputs_are_masked` |
+| V6.2.7 | 1 | Paste and password managers permitted | 🟢 | No script on auth pages; standard `autocomplete` attributes |
+| V6.2.8 | 1 | Password verified exactly as received | ✅ | Framework; `test_auth_flows.py::test_long_passphrases_work_end_to_end` (spaces preserved) |
+| V6.2.9 | 2 | Passwords of ≥ 64 characters permitted | ✅ | `test_auth_flows.py::test_long_passphrases_work_end_to_end`, `test_accounts.py` |
+| V6.2.10 | 2 | No periodic rotation | 🟢 | No expiry configured (by design) |
+| V6.2.11 | 2 | Context word list enforced | ✅ | `test_accounts.py::test_password_policy_rejects_context_words` |
+| V6.2.12 | 2 | Check against breached passwords | ⛔ | Open decision D11 |
+| V6.3.1 | 1 | Credential-stuffing and brute-force controls | ✅ | `test_rate_limits.py` (per-IP, per-account, spoofed XFF, fail-closed) |
+| V6.3.2 | 1 | No default accounts | ✅ | No seeded users; `createsuperuser` disabled: `test_access_views.py::test_createsuperuser_is_disabled` |
+| V6.3.3 | 2 | MFA required | ⛔ | Deferred to next phase (ADR-016). **Highest-priority gap.** |
+| V6.3.4 | 2 | No undocumented pathways; consistent strength | ✅ | Admin login redirects to allauth: `test_access_views.py::test_admin_site_requires_administrator_role` |
+| V6.3.5 | 3 | Notify on suspicious authentication attempts | ⛔ | Not implemented |
+| V6.3.6 | 3 | Email not used as an authentication factor | 🟢 | Login-by-code disabled; email used only for verification and recovery |
+| V6.3.7 | 3 | Notify after authentication-detail changes | 🟡 | Password change notification: `test_auth_flows.py::test_user_is_notified_by_email_after_password_change`; email-change notification enabled (`ACCOUNT_EMAIL_NOTIFICATIONS`) but untested |
+| V6.3.8 | 3 | No user enumeration (messages, codes, timing) | 🟡 | Responses: `test_auth_flows.py::test_login_failure_does_not_reveal_whether_account_exists`, `::test_password_reset_does_not_reveal_whether_account_exists`, `::test_signup_does_not_reveal_existing_accounts`, `test_rate_limits.py::test_unknown_accounts_are_limited_identically`. Timing relies on allauth's dummy hash; not measured |
+| V6.4.1 | 1 | Activation codes random, short-lived, single use | 🟡 | Reset links: `test_auth_flows.py::test_password_reset_token_is_single_use`, `::test_password_reset_token_expires_after_one_hour`. Email confirmation expiry (1 day) configured, not tested |
+| V6.4.2 | 1 | No hints or secret questions | 🟢 | None exist |
+| V6.4.3 | 2 | Reset does not bypass MFA | ➖ | No MFA yet; revisit with ADR-016 |
+| V6.4.6 | 3 | Admin can initiate reset without choosing password | ⛔ | Not implemented (admins cannot set passwords anywhere) |
+| V6.5.x, V6.6.x | 2–3 | MFA / out-of-band factors | ⛔ | Arrive with MFA |
+| V6.7.x, V6.8.x | 2–3 | Cryptographic authenticators / IdP federation | ➖ | Not used |
+
+## V7 Session management
+
+| ID | L | Requirement (short) | Status | Evidence / gap |
+|---|---|---|---|---|
+| V7.1.1 | 2 | Inactivity and absolute timeouts documented and justified | 🟡 | ARCHITECTURE §3a "Sessions" documents a 12 h absolute lifetime; no inactivity timeout (D12) |
+| V7.1.2 | 2 | Concurrent-session policy documented | 🟢 | ARCHITECTURE §3a: unlimited; password change ends others |
+| V7.2.1 | 1 | Session verification on trusted backend | 🟢 | Server-side DB sessions |
+| V7.2.3 | 1 | Reference tokens are CSPRNG, ≥ 128 bits | 🟢 | Django session keys (32 chars from a 36-char alphabet, `secrets`) |
+| V7.2.4 | 1 | New token on authentication, old terminated | 🟡 | Login: `test_auth_flows.py::test_login_succeeds_and_rotates_session_key`. Rotation on reauthentication not verified |
+| V7.3.1 | 2 | Inactivity timeout | ⛔ | Open decision D12 |
+| V7.3.2 | 2 | Absolute maximum lifetime | ✅ | `SESSION_COOKIE_AGE` 12 h: `test_settings.py::test_authentication_settings_are_secure`; browser-close: `test_auth_flows.py::test_login_session_ends_with_browser` |
+| V7.4.1 | 1 | Logout invalidates the session | ✅ | `test_auth_flows.py::test_logout_requires_post` |
+| V7.4.2 | 1 | Disabling an account ends its sessions | ✅ | `test_auth_flows.py::test_suspension_ends_existing_sessions`, `test_access_views.py::test_admin_suspension_ends_target_sessions` |
+| V7.4.3 | 2 | Option to end other sessions after credential change | ✅ | Automatic on password change: `test_auth_flows.py::test_password_change_invalidates_other_sessions` |
+| V7.4.4 | 2 | Visible logout on authenticated pages | ✅ | `test_auth_flows.py::test_every_signed_in_page_offers_sign_out` |
+| V7.4.5 | 2 | Admins can end sessions for a user or all users | 🟡 | Only by suspending the user; no "end sessions" action yet |
+| V7.5.1 | 2 | Re-authentication before changing auth attributes | ✅ | Email: `test_auth_flows.py::test_email_change_requires_recent_reauthentication`; password change needs current password |
+| V7.5.2 | 2 | Users can view and end their sessions | ⛔ | Not implemented (allauth `usersessions` candidate) |
+| V7.5.3 | 3 | Extra authentication for highly sensitive operations | ✅ | Role and status changes need recent reauthentication: `test_access_views.py::test_admin_role_change_requires_recent_reauthentication` |
+| V7.6.2 | 2 | Sessions only created by explicit user action | 🟢 | `ACCOUNT_LOGIN_ON_EMAIL_CONFIRMATION` and `ACCOUNT_LOGIN_ON_PASSWORD_RESET` are False (`test_settings.py`) |
+| V7.1.3, V7.6.1 | 2 | Federated session coordination | ➖ | No SSO/IdP |
+
+## V8 Authorization
+
+| ID | L | Requirement (short) | Status | Evidence / gap |
+|---|---|---|---|---|
+| V8.1.1 | 1 | Function- and data-level rules documented | ✅ | ARCHITECTURE §3a "Authorisation"; ADR-013 |
+| V8.1.2 | 2 | Field-level rules documented | 🟢 | ARCHITECTURE §3a item 4 |
+| V8.2.1 | 1 | Function-level access needs explicit permission | ✅ | `test_access_views.py::test_non_staff_roles_get_403_on_every_staff_route`, `::test_staff_can_view_people_but_not_change_privileges_or_read_audit`; `test_access_roles.py::test_each_role_receives_exactly_its_intended_permissions` |
+| V8.2.2 | 1 | Data-specific access (IDOR/BOLA) | ✅ | `test_access_views.py::test_admin_cannot_change_own_roles_via_tampered_identifier`, `::test_user_cannot_remove_or_take_over_another_users_email`, `::test_unknown_identifiers_return_404_not_500`. Venture data: Phase 3 |
+| V8.2.3 | 2 | Field-level access (BOPLA) | ✅ | `test_access_views.py::test_profile_ignores_privileged_and_identity_fields`, `::test_admin_cannot_edit_privilege_fields_or_delete_users` |
+| V8.3.1 | 1 | Enforced at a trusted service layer | ✅ | Server-side decorators, policies and services; services re-check (`test_access_roles.py`) |
+| V8.3.2 | 3 | Authorisation changes apply immediately | ✅ | Next request reloads roles and status: `test_auth_flows.py::test_suspension_ends_existing_sessions` |
+| V8.4.1 | 2 | Cross-tenant controls | 🟡 | Pattern defined (ARCHITECTURE §3a); ventures not built yet |
+| V8.4.2 | 3 | Layered security for admin interfaces | 🟡 | Role-gated site, allauth login, reauthentication, audit; no MFA or device posture checks |
+
+## V16 Security logging and error handling
+
+| ID | L | Requirement (short) | Status | Evidence / gap |
+|---|---|---|---|---|
+| V16.1.1 | 2 | Logging inventory | 🟢 | OPERATIONS §8 |
+| V16.2.1 | 2 | When/where/who/what metadata | ✅ | `test_audit.py::test_successful_login_records_actor_and_request_id`, `::test_failed_login_audit_stores_hash_not_email_or_password` |
+| V16.2.2 | 2 | UTC or explicit offset timestamps | 🟢 | `USE_TZ`; JSON logs emit UTC ISO-8601 |
+| V16.2.4 | 2 | Common, parseable format | ✅ | JSON: `test_logging.py` |
+| V16.2.5 | 2 | Sensitive data logged per protection level | ✅ | `test_logging.py`; `test_audit.py::test_no_secret_reaches_the_audit_table_during_full_flows` |
+| V16.3.1 | 2 | All authentication operations logged | ✅ | Login success and failure, logout, reset, change, verification: `test_audit.py`, `test_auth_flows.py` |
+| V16.3.2 | 2 | Failed authorisation logged | ✅ | `ACCESS_DENIED`, `ROLE_CHANGE_DENIED`: `test_access_views.py`, `test_access_roles.py::test_denied_attempts_survive_as_audit_records` |
+| V16.3.3 | 2 | Security events and bypass attempts logged | ✅ | Rate-limit hits, blocked sign-ups: `test_rate_limits.py`, `test_auth_flows.py::test_signup_post_is_refused_and_audited_when_closed` |
+| V16.3.4 | 2 | Security control failures logged | ✅ | Store outage: `test_rate_limits.py::test_auth_fails_closed_when_rate_limit_store_is_unavailable` |
+| V16.4.1 | 2 | Log-injection-safe encoding | ✅ | JSON encoding; request-ID validation: `test_security_headers.py::test_unsafe_upstream_request_id_is_replaced` |
+| V16.4.2 | 2 | Logs protected from access and modification | 🟡 | Append-only model and queryset (`test_audit.py`), PostgreSQL trigger (PostgreSQL-only test), admin-only reading. A DB owner can still alter rows (ADR-014) |
+| V16.4.3 | 2 | Logs sent to a separate system | ⛔ | Requires hosting/log platform (D2) |
+| V16.5.1 | 2 | Generic error messages | ✅ | `test_public.py::test_custom_404_is_safe`, `test_health.py`, `test_rate_limits.py::test_rate_limited_page_is_generic_and_audited` |
+| V16.5.2 | 2 | Secure operation when external resources fail | ✅ | Redis outage → 503: `test_rate_limits.py` |
+| V16.5.3 | 2 | Fail securely (no fail-open) | ✅ | Login refused without rate-limit check: `test_rate_limits.py::test_auth_fails_closed_when_rate_limit_store_is_unavailable`; reset: `::test_password_reset_fails_closed_when_store_is_unavailable` |
+
+## Other chapters (controls touched so far)
+
+| ID | L | Requirement (short) | Status | Evidence / gap |
+|---|---|---|---|---|
+| V1.2.1 | 1 | Context-relevant output encoding | 🟢 | Django auto-escaping; icon allowlist |
+| V1.2.4 | 1 | Parameterised queries / ORM | 🟢 | ORM only; ruff `S608` |
+| V2.4.1 | 2 | Anti-automation on functions | 🟡 | Authentication endpoints: `test_rate_limits.py`. Other functions: as they are built |
+| V3.3.1 | 1 | Cookies `Secure` with `__Host-`/`__Secure-` prefix | ✅ | `test_settings.py::test_valid_production_config_loads_with_secure_defaults` |
+| V3.3.2 | 2 | Appropriate `SameSite` | ✅ | `test_settings.py::test_session_and_csrf_cookies_are_http_only` |
+| V3.3.3 | 2 | `__Host-` prefix unless shared | ✅ | Session and CSRF cookies prefixed in prod; messages stored in session so no other cookie: `test_auth_flows.py::test_only_session_and_csrf_cookies_are_set` |
+| V3.3.4 | 2 | `HttpOnly` for script-inaccessible cookies | ✅ | `test_settings.py::test_session_and_csrf_cookies_are_http_only` |
+| V3.4.1 | 1 | HSTS ≥ 1 year | ✅ | `test_settings.py` (preload deferred, ADR-008) |
+| V3.4.3 | 2 | Restrictive CSP | ✅ | `test_security_headers.py::test_strict_content_security_policy`; every page renders CSP-safe: `test_csp_pages.py` |
+| V3.4.4 | 2 | `nosniff` on all responses | ✅ | `test_security_headers.py::test_standard_security_headers` |
+| V3.4.5 | 2 | Referrer policy | ✅ | Same test |
+| V3.4.6 | 2 | `frame-ancestors` on every response | ✅ | Same test |
+| V3.4.7 | 3 | CSP violation reporting | ⛔ | Needs a report endpoint/collector |
+| V3.5.3 | 1 | Sensitive functions use non-safe methods | ✅ | Logout POST-only: `test_auth_flows.py::test_logout_requires_post`; staff actions `require_POST` |
+| V3.7.2 | 2 | Redirects only to allowlisted destinations | ✅ | `test_auth_flows.py::test_login_ignores_unsafe_redirects` |
+| V11.4.2 | 2 | Approved password hashing (Argon2id) | ✅ | `test_settings.py::test_argon2_is_primary_hasher_outside_tests` |
+| V13.2.3 | 2 | No default service credentials | 🟢 | All service credentials from environment; production fails without them |
+| V13.3.1 | 2 | Secrets management solution | ⛔ | Platform secret manager pending (D2); env-only today |
+| V13.4.2 | 2 | Debug disabled in production | ✅ | `test_settings.py::test_production_refuses_unsafe_configuration` (DJANGO_DEBUG case) |
+| V14.2.1 | 1 | No sensitive data in URLs | 🟡 | Credentials only in POST bodies. Reset and confirmation keys necessarily arrive in emailed URLs; allauth moves the reset key out of the URL into the session on first use |
+| V14.3.1 | 1 | Client data cleared on logout | ✅ | `Clear-Site-Data`: `test_auth_flows.py::test_logout_clears_site_data` |
+| V14.3.2 | 2 | `Cache-Control: no-store` for sensitive pages | ✅ | `test_security_headers.py::test_authenticated_responses_are_not_cached` |
+| V15.3.1 | 1 | Return only required fields | 🟡 | Directory query limits columns (`.only(...)`); no API yet |
+| V15.3.3 | 2 | Mass-assignment countermeasures | ✅ | See V8.2.3 |
+| V15.3.4 | 2 | Original client IP from trusted fields only | ✅ | `test_rate_limits.py::test_spoofed_forwarded_for_header_does_not_evade_ip_limit` |
+
+Phase 1 controls not repeated above (health endpoints, AI gateway, landing-page content
+rules, deploy checks) remain as tested in Phase 1; see the test files.

@@ -10,7 +10,7 @@ Read before significant work: `docs/ARCHITECTURE.md`, `docs/THREAT_MODEL.md`,
 
 ## Stack
 
-- Python 3.12, Django 6.1 (modular monolith), PostgreSQL (staging/prod/CI), SQLite (local only)
+- Python 3.12, Django 6.1 (modular monolith), django-allauth 65.x (`account` only), PostgreSQL (staging/prod/CI), SQLite (local only), Redis over TLS (prod rate limits)
 - Server-rendered templates + hand-built CSS design system (`static/css/design-system.css`); no Node toolchain
 - uv for dependencies (`uv.lock` is committed and authoritative)
 - pytest + pytest-django, ruff (incl. bandit `S` rules), mypy strict + django-stubs, pip-audit
@@ -31,9 +31,25 @@ Run tests, ruff and mypy after every meaningful change. CI must stay green.
 ## Module boundaries
 
 `apps/core` (cross-cutting: middleware, logging, health, errors, UI tags) ·
-`apps/accounts` (identity) · `apps/public` (marketing site) · `apps/ai` (the only
-place model providers are called). New domains get their own app under `apps/`.
-Modules talk through service functions, not by reaching into each other's models.
+`apps/accounts` (identity, allauth adapter, self-service) · `apps/access` (roles,
+permissions, object policies, privilege services, staff console) · `apps/audit`
+(append-only audit trail) · `apps/public` (marketing site) · `apps/ai` (the only place
+model providers are called). New domains get their own app under `apps/`. Modules talk
+through service functions, not by reaching into each other's models.
+
+## Authorisation patterns (mandatory)
+
+- Global permission: `@permission_required(Perm.X)` from `apps.access.decorators`.
+- Single object: `get_object_for(request, queryset, action, public_id=...)` (404 on deny)
+  plus a registered object policy (`@register_object_policy(Model)`).
+- Lists: an ownership-scoped `for_user(user)` queryset.
+- Roles and account status change **only** through `apps.access.services`; never write
+  `RoleAssignment`, `is_staff`, `is_superuser` or `is_active` elsewhere.
+- New permissions go in `apps/access/roles.py` together with an update to
+  `tests/test_access_roles.py::EXPECTED`.
+- Security-relevant events: `apps.audit.services.record(...)`, with no secrets, raw
+  emails or form bodies in metadata.
+- allauth rate limits: at most one rate per source (`ip`/`key`/`user`) per action.
 
 ## Non-negotiable security rules
 
@@ -60,7 +76,7 @@ Modules talk through service functions, not by reaching into each other's models
    object storage, serve via authorization check + short-lived signed URLs.
 9. **Fail closed.** Production settings must raise on missing/unsafe config. Don't add
    defaults for secrets.
-10. **Audit** sensitive admin and data-access operations (Phase 2 adds the audit log).
+10. **Audit** sensitive admin and data-access operations via `apps.audit.services.record`.
 
 Never disable a security control, weaken a test, or suppress a warning to get green
 without recording the reason and the alternative control in `docs/DECISIONS.md`.

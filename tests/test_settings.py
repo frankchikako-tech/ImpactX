@@ -17,7 +17,7 @@ VALID_ENV = {
     "DJANGO_SECRET_KEY": "synthetic-test-key-" + "abcdefghijklmnopqrstuvwxyz0123456789",
     "DJANGO_ALLOWED_HOSTS": "impactx.example.test",
     "DATABASE_URL": "postgres://user:pass@db.example.test:5432/impactx",
-    "REDIS_URL": "redis://cache.example.test:6379/0",
+    "REDIS_URL": "rediss://cache.example.test:6380/0",
     "DJANGO_ADMIN_URL_PATH": "staff-console-synthetic",
 }
 
@@ -31,7 +31,9 @@ PROBE = (
 
 def load_production(**overrides):
     env = {
-        k: v for k, v in os.environ.items() if not k.startswith(("DJANGO_", "DATABASE_", "REDIS_"))
+        k: v
+        for k, v in os.environ.items()
+        if not k.startswith(("DJANGO_", "DATABASE_", "REDIS_", "IMPACTX_", "ALLAUTH_"))
     }
     env.update(VALID_ENV)
     for key, value in overrides.items():
@@ -76,6 +78,7 @@ def test_valid_production_config_loads_with_secure_defaults():
         ({"DJANGO_ADMIN_URL_PATH": None}, "DJANGO_ADMIN_URL_PATH"),
         ({"DJANGO_DEBUG": "true"}, "DJANGO_DEBUG"),
         ({"IMPACTX_ENVIRONMENT": "dev"}, "IMPACTX_ENVIRONMENT"),
+        ({"REDIS_URL": "redis://cache.example.test:6379/0"}, "TLS"),
     ],
 )
 def test_production_refuses_unsafe_configuration(overrides, message):
@@ -106,7 +109,68 @@ def test_ai_is_disabled_by_default():
     assert settings.AI_PROVIDER == "disabled"
 
 
+def test_plaintext_redis_allowed_only_with_explicit_opt_in():
+    result = load_production(
+        REDIS_URL="redis://cache.example.test:6379/0", REDIS_ALLOW_PLAINTEXT="true"
+    )
+    assert result.returncode == 0, result.stderr
+
+
+@pytest.mark.django_db
 @override_settings(DEBUG=True)
 def test_deploy_check_flags_debug():
     ids = {m.id for m in run_checks(include_deployment_checks=True)}
     assert "impactx.E001" in ids
+
+
+# ------------------------------------------------- Phase 2: identity settings
+
+
+def test_registration_is_disabled_by_default():
+    from config.settings import base
+
+    assert base.SIGNUP_ENABLED is False
+
+
+def test_authentication_settings_are_secure():
+    assert settings.AUTHENTICATION_BACKENDS == [
+        "allauth.account.auth_backends.AuthenticationBackend"
+    ]
+    assert settings.ACCOUNT_EMAIL_VERIFICATION == "mandatory"
+    assert settings.ACCOUNT_PREVENT_ENUMERATION is True
+    assert settings.ACCOUNT_EMAIL_UNKNOWN_ACCOUNTS is False
+    assert settings.ACCOUNT_LOGOUT_ON_GET is False
+    assert settings.ACCOUNT_LOGIN_ON_PASSWORD_RESET is False
+    assert settings.ACCOUNT_SESSION_REMEMBER is False
+    assert settings.PASSWORD_RESET_TIMEOUT <= 60 * 60
+    assert settings.SESSION_COOKIE_AGE <= 12 * 60 * 60
+    assert settings.ALLAUTH_TRUSTED_PROXY_COUNT == 0
+
+
+def test_rate_limits_cover_sensitive_actions_with_one_rate_per_source():
+    limits = settings.ACCOUNT_RATE_LIMITS
+    for action in (
+        "login",
+        "login_failed",
+        "signup",
+        "reset_password",
+        "reset_password_from_key",
+        "confirm_email",
+        "change_password",
+    ):
+        assert limits.get(action), f"no rate limit for {action}"
+    for action, spec in limits.items():
+        sources = [part.split("/")[2] if part.count("/") == 2 else "ip" for part in spec.split(",")]
+        # allauth shares one counter per (action, source); duplicates double-count.
+        assert len(sources) == len(set(sources)), f"{action} has two rates for one source"
+    assert "/key" in limits["login_failed"], "per-account limit required"
+    assert "/ip" in limits["login_failed"], "per-IP limit required"
+
+
+def test_admin_is_the_restricted_impactx_site():
+    from django.contrib import admin
+
+    from apps.access.admin_site import ImpactXAdminSite
+
+    assert isinstance(admin.site, ImpactXAdminSite)
+    assert settings.INSTALLED_APPS[0] == "apps.accounts", "createsuperuser override must win"

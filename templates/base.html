@@ -11,13 +11,16 @@
   <link rel="preload" href="{% static 'fonts/inter-latin-wght-normal.woff2' %}" as="font" type="font/woff2" crossorigin>
   <link rel="preload" href="{% static 'fonts/source-serif-4-latin-wght-normal.woff2' %}" as="font" type="font/woff2" crossorigin>
   <link rel="stylesheet" href="{% static 'css/design-system.css' %}">
+  <link rel="stylesheet" href="{% static 'css/app.css' %}">
   {% block extra_head %}{% endblock %}
 </head>
 <body>
   <a class="skip-link" href="#main">Skip to main content</a>
   {% include "partials/header.html" %}
   <main id="main" tabindex="-1">
-    {% block content %}{% endblock %}
+    {% include "partials/messages.html" %}
+    {# Layouts override `main` to wrap `content` (allauth templates fill `content`). #}
+    {% block main %}{% block content %}{% endblock %}{% endblock %}
   </main>
   {% include "partials/footer.html" %}
 </body>

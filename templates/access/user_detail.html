@@ -1,0 +1,94 @@
+{% extends "access/base.html" %}
+{% load ui %}
+{% block page_title %}{{ target.email }}{% endblock %}
+{% block content %}
+<header class="page-head">
+  <p class="eyebrow"><a href="{% url 'access:users' %}">People</a></p>
+  <h1 class="heading-xl">{{ target.get_full_name }}</h1>
+  <p class="lede">{{ target.email }} · {% if target.is_active %}<span class="badge badge--success">Active</span>{% else %}<span class="badge badge--warning">Suspended</span>{% endif %}</p>
+</header>
+
+<div class="tile-grid">
+  <section class="card tile" aria-labelledby="roles-title">
+    <h2 id="roles-title" class="tile__title">{% icon "users" %} Roles</h2>
+    {% if active_roles %}
+      <ul class="role-list">
+        {% for role in active_roles %}
+          <li>
+            <span class="chip">{{ role.label }}</span>
+            {% if can_manage_roles %}
+            <form method="post" action="{% url 'access:revoke_role' public_id=target.public_id %}">
+              {% csrf_token %}<input type="hidden" name="role" value="{{ role.value }}">
+              <button class="btn btn--link btn--danger-text" type="submit">Revoke<span class="visually-hidden"> {{ role.label }}</span></button>
+            </form>
+            {% endif %}
+          </li>
+        {% endfor %}
+      </ul>
+    {% else %}
+      <p class="muted">No active roles.</p>
+    {% endif %}
+
+    {% if can_manage_roles and grantable_roles %}
+      <form method="post" action="{% url 'access:grant_role' public_id=target.public_id %}" class="form">
+        {% csrf_token %}
+        <div class="field">
+          <label for="grant-role" class="field__label">Grant a role</label>
+          <select id="grant-role" name="role" class="input">
+            {% for role in grantable_roles %}<option value="{{ role.value }}">{{ role.label }}</option>{% endfor %}
+          </select>
+        </div>
+        <div class="field">
+          <label for="grant-reason" class="field__label">Reason <span class="field__optional">(optional)</span></label>
+          <input id="grant-reason" name="reason" maxlength="200" class="input">
+        </div>
+        <div class="form__actions"><button class="btn btn--primary" type="submit">Grant role</button></div>
+      </form>
+      <p class="small muted">You will be asked to confirm your password before any change is made. All changes are audited.</p>
+    {% elif not can_manage_roles %}
+      <p class="small muted">You can view roles but not change them.</p>
+    {% endif %}
+  </section>
+
+  <section class="card tile" aria-labelledby="status-title">
+    <h2 id="status-title" class="tile__title">{% icon "shield" %} Account status</h2>
+    <dl class="kv">
+      <div><dt>Public ID</dt><dd class="mono">{{ target.public_id }}</dd></div>
+      <div><dt>Joined</dt><dd>{{ target.date_joined|date:"j M Y" }}</dd></div>
+      <div><dt>Last sign-in</dt><dd>{{ target.last_login|date:"j M Y, H:i"|default:"—" }}</dd></div>
+    </dl>
+    {% if can_change_status %}
+      {% if target.is_active %}
+      <form method="post" action="{% url 'access:suspend' public_id=target.public_id %}" class="form">
+        {% csrf_token %}
+        <div class="field">
+          <label for="suspend-reason" class="field__label">Reason for suspension <span class="field__optional">(optional)</span></label>
+          <input id="suspend-reason" name="reason" maxlength="200" class="input">
+        </div>
+        <div class="form__actions"><button class="btn btn--danger" type="submit">Suspend account</button></div>
+      </form>
+      {% else %}
+      <form method="post" action="{% url 'access:reactivate' public_id=target.public_id %}">
+        {% csrf_token %}<button class="btn btn--primary" type="submit">Reactivate account</button>
+      </form>
+      {% endif %}
+    {% endif %}
+  </section>
+
+  <section class="card tile tile--wide" aria-labelledby="history-title">
+    <h2 id="history-title" class="tile__title">{% icon "clock" %} Role history</h2>
+    {% if assignments %}
+    <div class="table-wrap">
+      <table class="data-table">
+        <thead><tr><th scope="col">Role</th><th scope="col">Granted</th><th scope="col">Revoked</th></tr></thead>
+        <tbody>
+          {% for a in assignments %}
+          <tr><td>{{ a.get_role_display }}</td><td>{{ a.granted_at|date:"j M Y, H:i" }}</td><td>{{ a.revoked_at|date:"j M Y, H:i"|default:"—" }}</td></tr>
+          {% endfor %}
+        </tbody>
+      </table>
+    </div>
+    {% else %}<p class="muted">No roles have been assigned.</p>{% endif %}
+  </section>
+</div>
+{% endblock %}

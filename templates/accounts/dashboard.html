@@ -1,0 +1,48 @@
+{% extends "allauth/layouts/manage.html" %}
+{% load ui %}
+{% block head_title %}Your account{% endblock %}
+{% block content %}
+<header class="page-head">
+  <p class="eyebrow">Overview</p>
+  <h1 class="heading-xl">Welcome{% if user.get_short_name %}, {{ user.get_short_name }}{% endif %}</h1>
+  <p class="lede">Your venture workspace will appear here once the next part of ImpactX is ready.</p>
+</header>
+
+<div class="tile-grid">
+  <section class="card tile" aria-labelledby="tile-account">
+    <h2 id="tile-account" class="tile__title">{% icon "shield" %} Account security</h2>
+    <dl class="kv">
+      <div><dt>Email</dt><dd>{{ user.email }}</dd></div>
+      <div><dt>Status</dt><dd>{% if email_verified %}<span class="badge badge--success">{% icon "check" %} Verified</span>{% else %}<span class="badge badge--warning">Not verified</span>{% endif %}</dd></div>
+      <div><dt>Last sign-in</dt><dd>{{ user.last_login|date:"j M Y, H:i"|default:"—" }}</dd></div>
+    </dl>
+    <div class="btn-row">
+      <a class="btn" href="{% url 'account_change_password' %}">Change password</a>
+    </div>
+  </section>
+
+  <section class="card tile" aria-labelledby="tile-roles">
+    <h2 id="tile-roles" class="tile__title">{% icon "users" %} Your roles</h2>
+    {% if role_labels %}
+      <ul class="chip-list">{% for label in role_labels %}<li class="chip">{{ label }}</li>{% endfor %}</ul>
+      <p class="small muted">Roles are assigned by ImpactX administrators. You can't change them yourself.</p>
+    {% else %}
+      <div class="empty">
+        <p>You don't have a role yet.</p>
+        <p class="small muted">An administrator will assign one when your participation is confirmed.</p>
+      </div>
+    {% endif %}
+    {% if can_open_staff_console %}
+      <div class="btn-row"><a class="btn btn--primary" href="{% url 'access:index' %}">Open staff console {% icon "arrow-right" %}</a></div>
+    {% endif %}
+  </section>
+
+  <section class="card tile tile--wide" aria-labelledby="tile-venture">
+    <h2 id="tile-venture" class="tile__title">{% icon "rocket" %} Venture workspace</h2>
+    <div class="empty">
+      <p>Nothing here yet.</p>
+      <p class="small muted">Problem discovery, customer interviews and evidence submission arrive in the next phase.</p>
+    </div>
+  </section>
+</div>
+{% endblock %}

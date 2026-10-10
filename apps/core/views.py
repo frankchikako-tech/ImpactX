@@ -61,3 +61,24 @@ def server_error(request: HttpRequest) -> HttpResponse:
 def csrf_failure(request: HttpRequest, reason: str = "") -> HttpResponse:
     # `reason` is logged by django.security; it is not shown to the user.
     return _error(request, "errors/403_csrf.html", 403)
+
+
+def too_many_requests(request: HttpRequest, exception: Exception | None = None) -> HttpResponse:
+    from apps.audit.models import EventType, Outcome
+    from apps.audit.services import record
+
+    record(
+        EventType.RATE_LIMITED,
+        Outcome.DENIED,
+        request=request,
+        metadata={"path": request.path[:200]},
+    )
+    response = _error(request, "errors/429.html", 429)
+    response["Retry-After"] = "60"
+    return response
+
+
+def service_unavailable(request: HttpRequest) -> HttpResponse:
+    response = _error(request, "errors/503.html", 503)
+    response["Retry-After"] = "30"
+    return response

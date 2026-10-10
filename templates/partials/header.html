@@ -15,7 +15,12 @@
       </ul>
     </nav>
     <div class="site-header__actions">
-        <span class="pill"><span class="status-dot" aria-hidden="true"></span>Registration opening soon</span>
+      {% if user.is_authenticated %}
+        <a class="btn btn--ghost" href="{% url 'accounts:dashboard' %}">Your account</a>
+      {% else %}
+        {% if not SIGNUP_ENABLED %}<span class="pill"><span class="status-dot" aria-hidden="true"></span>Registration opening soon</span>{% endif %}
+        <a class="btn btn--ghost" href="{% url 'account_login' %}">Sign in</a>
+      {% endif %}
     </div>
     <details class="mobile-menu">
       <summary aria-label="Menu">
@@ -29,6 +34,11 @@
           <li><a href="{% url 'public:home' %}#evidence">How it works</a></li>
           <li><a href="{% url 'public:home' %}#funding">Funding</a></li>
           <li><a href="{% url 'public:home' %}#eligibility">Who it's for</a></li>
+          {% if user.is_authenticated %}
+          <li><a href="{% url 'accounts:dashboard' %}">Your account</a></li>
+          {% else %}
+          <li><a href="{% url 'account_login' %}">Sign in</a></li>
+          {% endif %}
         </ul>
       </nav>
     </details>

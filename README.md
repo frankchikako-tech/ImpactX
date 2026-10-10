@@ -3,9 +3,10 @@
 An evidence-first venture-building platform for young Nigerian founders, starting
 with BYU-Pathway students in Nigeria.
 
-> **Status:** Phase 1 (secure foundation). The public landing page, design system,
-> security baseline, health checks and AI integration interfaces exist. Registration,
-> founder workspaces and AI features do not yet exist. See [docs/ROADMAP.md](docs/ROADMAP.md).
+> **Status:** Phase 2 (identity, access control, audit). Working: landing page, sign-in,
+> email verification, password reset and change, roles and permissions, staff console,
+> audit log. **Public registration is closed by default**, and MFA, venture workspaces
+> and AI features do not exist yet. See [docs/ROADMAP.md](docs/ROADMAP.md).
 
 ## Local setup
 
@@ -26,13 +27,25 @@ environment variables; `config.settings.development` is the default for `manage.
 > commands very slow while files sync. Either exclude `.venv` from sync or set
 > `UV_PROJECT_ENVIRONMENT` to a path outside the synced folder.
 
-To create a local admin account (synthetic credentials only):
+To create a local administrator (synthetic credentials only; the password is prompted,
+never passed as an argument):
 
 ```bash
-uv run python manage.py createsuperuser
+uv run python manage.py bootstrap_administrator --email admin@example.test
 ```
 
-The admin lives at `/admin/` locally; production requires a non-default path.
+`createsuperuser` is intentionally disabled: superusers would bypass role-based access
+control. Other roles are granted by an administrator in the staff console.
+
+| Path | What |
+|---|---|
+| `/account/login/` | Sign in (email + password; verified email required) |
+| `/account/signup/` | Registration: closed unless `IMPACTX_SIGNUP_ENABLED=true` |
+| `/account/` | Your account (overview, profile, email, password) |
+| `/staff/` | Staff console (staff: people directory; administrators: roles, suspension, audit log) |
+| `/admin/` | Django admin, administrators only; production requires a non-default path |
+
+Locally, emails (verification, reset) print to the console instead of being sent.
 
 ## Quality checks
 

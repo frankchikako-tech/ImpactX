@@ -45,13 +45,26 @@ Vulnerable dependencies follow the same timelines based on exploitability in Imp
 The full verification status is in [ASVS_CHECKLIST.md](ASVS_CHECKLIST.md). The
 engineering rules are in [CLAUDE.md](../CLAUDE.md).
 
-- **Authentication:** mature framework primitives only; Argon2id; minimum 12-character
-  passwords with breach and common-password checks; throttling; email verification;
-  MFA mandatory for all staff, reviewer and admin roles.
-- **Authorisation:** server-side and deny by default; object-level checks on every private
-  resource; role-based permissions separated per role; nothing trusted from the client.
-- **Sessions:** Secure, HttpOnly, SameSite and `__Host-` cookies; rotate on login;
-  invalidate on logout and password change; bounded lifetime.
+- **Authentication (implemented, Phase 2):** django-allauth only; Argon2id; passwords of
+  12 or more characters with no composition rules, common-password and context-word
+  checks; mandatory email verification; layered rate limits on Redis that fail closed;
+  enumeration-safe responses; single-use 1-hour reset links; registration behind
+  `IMPACTX_SIGNUP_ENABLED` (off). **Outstanding:** MFA for staff, reviewer and admin
+  roles (next phase), breached-password check (D11).
+- **Authorisation (implemented, Phase 2):** server-side and deny by default;
+  code-defined roles; `has_perm` and `can()` on every protected request; 404 for objects
+  the user may not touch; privilege changes only via audited services with no
+  self-modification; reauthentication for privileged actions.
+- **Sessions:** Secure, HttpOnly, SameSite and `__Host-` cookies; rotated on login;
+  invalidated on logout, password change and suspension; 12 h absolute lifetime and end
+  with the browser; `Clear-Site-Data` on logout. **Outstanding:** idle timeout (D12),
+  self-service session list.
+- **Audit (implemented, Phase 2):** append-only `AuditEvent` with no secrets;
+  administrator-only reading, itself audited. Tamper-resistant, not tamper-proof
+  (ADR-014).
+- **Context-specific password words** (ASVS V6.1.2): `impactx`, `impact-x`, `impact_x`,
+  `byupathway`, `byu-pathway`, `pathway`, `brigham`
+  (`apps/accounts/validators.py`). Review this list when partners are added.
 - **Data protection:** data minimisation; private by default; explicit, revocable consent
   for public journals; encryption in transit (TLS) and at rest (managed DB/storage);
   documented retention.
@@ -65,6 +78,19 @@ engineering rules are in [CLAUDE.md](../CLAUDE.md).
   actions; provider data-processing review before enabling.
 - **Supply chain:** locked and hashed dependencies; release cooldown; pip-audit; Dependabot;
   SHA-pinned CI actions.
+
+## 4a. Production dependencies that must exist before launch
+
+| Dependency | Needed for | Status |
+|---|---|---|
+| Managed PostgreSQL (TLS, backups, PITR) | All data; audit trigger | Pending D2 |
+| Managed Redis (TLS, ACL user, private network) | Rate limits (fail closed) | Pending D2 |
+| Transactional email provider with DPA | Verification, reset, security notifications | Pending D4 |
+| Secret manager | `DJANGO_SECRET_KEY`, DB, Redis, email credentials | Pending D2 |
+| Off-database log storage (write-once) | Audit tamper-evidence, monitoring | Pending D2 |
+| Security contact and security.txt | Vulnerability reports | Pending D5 |
+| Legal review (NDPA 2023, privacy notice, minors) | Opening registration | Pending D6 |
+| MFA for privileged roles | ASVS 6.3.3 | Next phase (ADR-016) |
 
 ## 5. Secrets management
 

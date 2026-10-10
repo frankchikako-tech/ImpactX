@@ -10,6 +10,13 @@ from contextvars import ContextVar
 from django.conf import settings
 from django.http import HttpRequest, HttpResponse
 
+try:  # redis is a production dependency; locally the cache is in-memory.
+    from redis.exceptions import RedisError
+
+    _STORE_ERRORS: tuple[type[BaseException], ...] = (RedisError,)
+except ImportError:  # pragma: no cover
+    _STORE_ERRORS = ()
+
 request_id_var: ContextVar[str] = ContextVar("request_id", default="-")
 
 # Accept an upstream request ID only if it is short and strictly alphanumeric
@@ -17,6 +24,8 @@ request_id_var: ContextVar[str] = ContextVar("request_id", default="-")
 _SAFE_REQUEST_ID = re.compile(r"^[A-Za-z0-9_-]{8,64}$")
 
 Handler = Callable[[HttpRequest], HttpResponse]
+
+LOGOUT_PATH = "/account/logout/"
 
 
 class RequestIDMiddleware:
@@ -55,4 +64,49 @@ class SecurityHeadersMiddleware:
         user = getattr(request, "user", None)
         if user is not None and user.is_authenticated:
             response["Cache-Control"] = "no-store"
+        elif (
+            request.method == "POST"
+            and request.path == LOGOUT_PATH
+            and response.status_code in {302, 303}
+        ):
+            # Successful logout: tell the browser to drop cached pages and site storage.
+            response["Clear-Site-Data"] = '"cache", "cookies", "storage"'
         return response
+
+
+class SharedStoreUnavailableMiddleware:
+    """Fail closed, visibly, when the shared cache (Redis) is unreachable.
+
+    Authentication rate limits live in that cache. Django's Redis backend raises
+    on connection errors instead of ignoring them, so a protected request can
+    never proceed without its rate-limit check. This middleware turns that error
+    into a 503 page and an alertable log line rather than a generic 500.
+    """
+
+    def __init__(self, get_response: Handler) -> None:
+        self.get_response = get_response
+
+    def __call__(self, request: HttpRequest) -> HttpResponse:
+        return self.get_response(request)
+
+    def process_exception(self, request: HttpRequest, exception: Exception) -> HttpResponse | None:
+        if not _STORE_ERRORS or not isinstance(exception, _STORE_ERRORS):
+            return None
+        import logging
+
+        from .views import service_unavailable
+
+        logging.getLogger("impactx.security").error(
+            "Shared store unavailable; request refused",
+            extra={"path": request.path[:200], "error_type": type(exception).__name__},
+        )
+        from apps.audit.models import EventType, Outcome
+        from apps.audit.services import record
+
+        record(
+            EventType.STORE_UNAVAILABLE,
+            Outcome.FAILURE,
+            request=request,
+            metadata={"path": request.path[:200]},
+        )
+        return service_unavailable(request)

@@ -1,0 +1,6 @@
+{% load allauth %}
+<section class="panel card">
+  <h2 class="heading-md">{% slot title %}{% endslot %}</h2>
+  <div class="stack">{% slot body %}{% endslot %}</div>
+  {% if slots.actions %}<div class="btn-row panel__actions">{% for action in slots.actions %}{{ action }}{% endfor %}</div>{% endif %}
+</section>

@@ -77,3 +77,53 @@ early on).
 - Destructive migrations use expand/contract across two releases and require a fresh
   backup first.
 - Never run `flush`, `DROP` or bulk deletes against production from a laptop.
+- `flush` cannot work on PostgreSQL anyway: the audit table rejects TRUNCATE (ADR-014).
+
+## 7. Redis (rate-limit store)
+
+**Role.** Holds authentication rate-limit counters (and later, other cache data). It is a
+security dependency: if it is down, login, sign-up and password reset return 503 by
+design (ADR-015).
+
+**Configuration (production).**
+
+| Setting | Requirement |
+|---|---|
+| `REDIS_URL` | Required. `rediss://` (TLS) with an authenticated user/password. Plaintext only with `REDIS_ALLOW_PLAINTEXT=true` on a private network, recorded in DECISIONS.md |
+| Network | Reachable only from the application network; never exposed publicly |
+| Auth | Dedicated ACL user with only the commands Django's cache needs (no `FLUSHALL`, `CONFIG` or `KEYS` for the app user) |
+| Timeouts | 2 s connect and 2 s socket timeout (set in `production.py`) so outages fail fast |
+| Persistence | Not required: counters are short-lived. Losing them on restart briefly resets limits (accepted) |
+| Memory policy | `volatile-lru` or `allkeys-lru` with headroom; every rate-limit key has a TTL |
+| Proxy hops | Set `ALLAUTH_TRUSTED_PROXY_COUNT` to the exact number of proxies we control (D13); otherwise leave 0 |
+
+**Monitoring and alerts.**
+
+- Alert on any `system.store_unavailable` audit event or `impactx.security` ERROR log
+  ("Shared store unavailable").
+- Alert on a sustained 503 rate on `/account/*`.
+- Track Redis availability, latency, memory use and evictions on the provider dashboard.
+- Alert on spikes in `auth.rate_limited` and `auth.login_failed` events (possible attack).
+
+**Recovery.**
+
+1. Confirm the outage on the provider status page and dashboards.
+2. Do **not** switch the cache to local memory or disable rate limits to restore login.
+   That would silently remove brute-force protection across workers.
+3. Fail over to the provider's replica or restart the instance; verify with
+   `uv run python manage.py shell -c "from django.core.cache import cache; cache.set('hc', 1, 5); print(cache.get('hc'))"`.
+4. Confirm that a test login returns to normal and that 503s stop.
+5. Record the incident and its duration.
+
+## 8. Logging inventory
+
+| Source | Content | Format | Destination | Access |
+|---|---|---|---|---|
+| Application logs (`impactx.*`, `django.*`) | Requests, errors, security events; secrets redacted | JSON lines to stdout (UTC timestamps, request ID) | Platform log collector, then a separate log store (D2) | Engineers on call |
+| `impactx.audit` logger | Mirror of every audit event (type, outcome, actor, target) | JSON lines | Same as above; the off-database copy of the audit trail | Engineers; security lead |
+| `AuditEvent` table | Durable security audit trail (ADR-014) | PostgreSQL rows, append-only | Primary database (backed up with it) | Administrators via `/staff/audit/` (each view audited) |
+| `django.security` | CSRF failures, disallowed hosts, suspicious operations | JSON lines | Same as application logs | Engineers |
+| Django admin `LogEntry` | Admin changes to user display names | DB rows | Primary database | Administrators |
+
+Never log or audit passwords, reset or confirmation keys, session IDs, cookies, raw form
+bodies or full email addresses of failed login attempts.

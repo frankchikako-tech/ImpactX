@@ -1,6 +1,6 @@
 # ImpactX threat model
 
-Version 0.1, 2026-10-10 (Phase 1). Method: asset- and boundary-driven, using STRIDE
+Version 0.2, 2026-10-10 (Phase 2: identity, access control, audit). Method: asset- and boundary-driven, using STRIDE
 prompts per boundary. Review at the start of every phase and whenever a new trust
 boundary appears (file uploads, AI provider, payments, partner integrations).
 
@@ -53,24 +53,34 @@ like this are authorisation bugs, not cryptographic failures.
 
 | Threat | Mitigation | Status |
 |---|---|---|
-| Credential stuffing or brute force | Throttling per account and per IP via a shared Redis cache; generic error messages | Planned (P2); Redis is already mandatory in prod |
-| Weak passwords | Minimum length 12, common-password and similarity validators | Implemented (`test_accounts.py`) |
+| Credential stuffing or brute force | Failed-login limits per IP (10/min) and per account (8/15 min) on shared Redis; generic error; dummy hash for unknown emails | Implemented (`test_rate_limits.py`) |
+| Deliberate lockout of a victim | Short per-account window; successful password reset clears the counter | Implemented (`test_rate_limits.py::test_successful_password_reset_clears_account_lockout`) |
+| Rate-limit bypass by IP spoofing | `X-Forwarded-For` ignored unless `ALLAUTH_TRUSTED_PROXY_COUNT` is set; IPv6 grouped by /64 | Implemented (`test_rate_limits.py::test_spoofed_forwarded_for_header_does_not_evade_ip_limit`) |
+| Rate-limit store outage making limits vanish | Redis errors propagate; middleware returns audited 503 | Implemented (`test_rate_limits.py::test_auth_fails_closed_*`) |
+| Weak passwords | Min 12 chars, common-password list, similarity, context-word list; no composition rules | Implemented (`test_accounts.py`); breached-password check open (D11) |
 | Password hash cracking after a DB leak | Argon2id primary hasher, with transparent upgrade of legacy hashes | Implemented (`test_settings.py`) |
-| Session hijack over the network | HTTPS-only, HSTS, `Secure` + `HttpOnly` + `SameSite=Lax` cookies, `__Host-` prefix | Implemented (prod settings, tested) |
-| Session fixation | Django rotates the session key on login | Implemented (framework) |
-| Long-lived stolen sessions | 12-hour session lifetime; logout everywhere on password change | Partial; full flow P2 |
-| Account recovery abuse | Single-use, time-limited reset tokens; no account-existence disclosure; notify on change | Planned (P2) |
-| Staff account phishing | Mandatory MFA (TOTP/WebAuthn) for every staff and reviewer role; admin at a non-default path | Partial (path enforced); MFA P2 |
+| Session hijack over the network | HTTPS-only, HSTS, `Secure` + `HttpOnly` + `SameSite=Lax` cookies, `__Host-` prefix | Implemented (`test_settings.py`) |
+| Session fixation | Session key rotated on login; old session row deleted | Implemented (`test_auth_flows.py::test_login_succeeds_and_rotates_session_key`) |
+| Login CSRF | CSRF token required on the login form | Implemented (`test_auth_flows.py::test_login_requires_csrf_token`) |
+| Long-lived stolen sessions | 12 h absolute; ends with the browser; password change ends other sessions; suspension ends all | Implemented (`test_auth_flows.py`); idle timeout open (D12) |
+| Account recovery abuse | Single-use, 1 h reset links; identical responses; unknown emails not mailed; per-email limit | Implemented (`test_auth_flows.py`, `test_rate_limits.py`) |
+| Unverified or typo-squatted accounts | Mandatory email verification before sign-in and before any permission | Implemented (`test_auth_flows.py`, `test_access_roles.py`) |
+| Open redirect after login | Local-path-only `next` | Implemented (`test_auth_flows.py::test_login_ignores_unsafe_redirects`) |
+| Staff account phishing or takeover | Reauthentication for privileged actions; admin path non-default; **MFA not yet** | Partial; MFA is the next phase (ADR-016) |
 
 ### 4.2 Broken authorisation, IDOR, cross-tenant leakage (A2–A4, B8, B9)
 
 | Threat | Mitigation | Status |
 |---|---|---|
-| Guessing object IDs in URLs | UUID `public_id` exposed, integer PKs internal only | Implemented (User); pattern mandatory for all models |
-| Missing object-level checks | Ownership-scoped querysets (`for_user`), a central permission service, deny by default | Planned (P2), mandated in CLAUDE.md |
-| Mass assignment of role, owner or status | Explicit form/serializer field allowlists; privileged fields never accepted from clients; `create_user` ignores privilege flags | Partial (`test_accounts.py`) |
+| Guessing object IDs in URLs | UUID `public_id` routes only; integer IDs not routable | Implemented (`test_access_views.py::test_unknown_identifiers_return_404_not_500`) |
+| Missing function-level checks | `permission_required` on every staff view; code-defined role table; deny by default | Implemented (`test_access_views.py`, `test_access_roles.py`) |
+| Missing object-level checks | `can()` with registered policies; `get_object_for()` returns 404 and audits | Implemented for User; mandatory pattern for ventures (ARCHITECTURE §3a) |
+| Self-escalation / privilege escalation | Services forbid self-modification; only `roles.assign` holders change roles; superuser flag grants nothing; `createsuperuser` disabled | Implemented (`test_access_roles.py`, `test_access_views.py`) |
+| Mass assignment of role, owner or status | Explicit form allowlists; admin privilege fields read-only; sign-up form ignores extra fields | Implemented (`test_access_views.py::test_profile_ignores_privileged_and_identity_fields`, `test_auth_flows.py::test_signup_cannot_request_privileges`) |
+| Cross-user email takeover | allauth scopes email actions to the session user | Implemented (`test_access_views.py::test_user_cannot_remove_or_take_over_another_users_email`) |
+| Administrative lockout | Last administrator cannot be revoked or suspended | Implemented (`test_access_roles.py`) |
 | Mentor or reviewer over-access | Assignment-based access: a reviewer sees only the ventures assigned to them, for a limited time | Planned (P4) |
-| Regressions | An authorisation test matrix per resource (owner / other founder / mentor / reviewer / staff / anonymous) | Planned (P2) |
+| Cross-venture leakage | `for_user` querysets + venture object policies + per-resource test matrix | Planned (P3); pattern documented |
 
 ### 4.3 Injection and request forgery
 
@@ -97,8 +107,9 @@ deliberately non-public now.
 
 | Threat | Mitigation | Status |
 |---|---|---|
-| Signup or contact spam | Rate limits, email verification, a privacy-respecting challenge if needed | Planned (P2) |
-| User enumeration | Identical responses and timing for "account exists" vs "doesn't exist" on login, signup and reset | Planned (P2) |
+| Signup or contact spam | Registration closed by default; 10/h per IP; mandatory verification | Implemented (`test_auth_flows.py`, `test_rate_limits.py`); CAPTCHA not added |
+| User enumeration | Identical responses for login, sign-up and reset; dummy hash for unknown emails; lockouts apply to unknown identifiers too | Implemented for responses (`test_auth_flows.py`, `test_rate_limits.py`); timing equality not measured by tests |
+| Email bombing via reset | Unknown addresses never emailed; 3/h per address; 10/h per IP | Implemented (`test_auth_flows.py`, `test_rate_limits.py`) |
 | Scraping of public journals | Consent-only publication, rate limits, no bulk endpoints | Planned (P5) |
 | Large request bodies or many fields | `DATA_UPLOAD_MAX_MEMORY_SIZE` 2 MiB, 500 fields, 10 files; proxy limits | Partial (app limits implemented) |
 | Volumetric DDoS | Platform or CDN protection | Process (deployment) |
@@ -142,18 +153,39 @@ user data · no production data in dev or staging. **Status: Planned / Process**
 
 ### 4.10 Insider misuse, excessive staff access, audit tampering (A6, A7)
 
-Role separation (support staff ≠ reviewers ≠ admins) · break-glass access to private
-evidence, with a stated reason and audit · append-only audit table (no update or delete
-permission for the app role; later streamed to external storage) · periodic access reviews
-· Django admin restricted to a small group with MFA. **Status: Planned (P2–P4).**
+| Threat | Mitigation | Status |
+|---|---|---|
+| Staff exceeding duties | Staff role can view people only; no role changes, suspensions or audit access | Implemented (`test_access_views.py::test_staff_can_view_people_but_not_change_privileges_or_read_audit`) |
+| Silent privilege changes | Every grant, revoke, suspension, reactivation and denied attempt audited with actor, target and request ID | Implemented (`test_access_roles.py`) |
+| Audit tampering by application code | Model/queryset refuse update and delete | Implemented (`test_audit.py`) |
+| Audit tampering via SQL | PostgreSQL triggers reject UPDATE, DELETE and TRUNCATE | Implemented; test runs on PostgreSQL in CI (skipped on SQLite locally) |
+| Audit tampering by DB owner or superuser | Off-database write-once log storage; separate DB roles | **Outstanding**: requires platform (D2); limitation documented (ADR-014) |
+| Secrets in audit records | Redaction, size cap, HMAC'd identifiers; end-to-end scan test | Implemented (`test_audit.py::test_no_secret_reaches_the_audit_table_during_full_flows`) |
+| Unmonitored audit reading | Audit log admin-only; each view recorded | Implemented (`test_access_views.py`) |
+| Break-glass access to private evidence | Separate reasoned and audited permission | Planned (P3/P4) |
+| Periodic access reviews | Quarterly review of role assignments | Process (to adopt at launch) |
 
 ## 5. Residual risks (accepted for now)
 
-1. No authentication flows exist yet, so throttling, MFA and audit are designed but not built.
-2. Local development uses SQLite; PostgreSQL behaviour is verified only in CI.
-3. The CSP allows `data:` images (needed for some SVG patterns). Revisit when uploads exist.
-4. Content-honesty rules (no guaranteed funding) are enforced by tests on the landing page
+1. **No MFA yet** (ADR-016). Privileged accounts rely on a password plus rate limiting,
+   reauthentication and audit. Do not create administrator accounts in any shared
+   environment until MFA ships.
+2. **Audit records are tamper-resistant, not tamper-proof.** A database owner can drop the
+   trigger; there is no off-database copy until log shipping is configured (D2).
+3. **Redis outage = authentication outage** (deliberate fail-closed, ADR-015).
+4. No breached-password check (D11), no idle-session timeout (D12), no self-service
+   session list or admin "end sessions without suspending".
+5. Timing equality between known and unknown accounts relies on allauth's dummy hash; it
+   is not measured by automated tests.
+6. Rate limits are per process when the in-memory cache is used (development and tests
+   only); production refuses to start without Redis.
+7. The controls have been tested by the team that built them; no independent review or
+   penetration test has been performed.
+8. Local development uses SQLite; PostgreSQL behaviour (including the audit trigger) is
+   verified only in CI, which has not yet run (no remote).
+9. The CSP allows `data:` images (needed for some SVG patterns). Revisit when uploads exist.
+10. Content-honesty rules (no guaranteed funding) are enforced by tests on the landing page
    only; future pages need equivalent checks.
-5. No WAF, CDN or DDoS protection until a hosting platform is chosen.
-6. Legal and regulatory questions (NDPA 2023 registration and DPO, consent for minors,
+11. No WAF, CDN or DDoS protection until a hosting platform is chosen.
+12. Legal and regulatory questions (NDPA 2023 registration and DPO, consent for minors,
    funding regulation) need qualified legal advice. They are recorded as open decisions.

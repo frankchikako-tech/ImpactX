@@ -43,13 +43,29 @@ DATABASES["default"]["OPTIONS"].setdefault("sslmode", env_str("DATABASE_SSLMODE"
 if ADMIN_URL_PATH == "admin/":
     raise ImproperlyConfigured("Set DJANGO_ADMIN_URL_PATH to a non-default value in production.")
 
-# Shared cache is required so rate limits and throttles apply across workers.
+# Shared cache is required: authentication rate limits must apply across all
+# workers. Django's RedisCache does not swallow connection errors, so if Redis is
+# down the sensitive endpoints fail with 503 (SharedStoreUnavailableMiddleware)
+# instead of silently becoming unlimited.
+REDIS_URL = env_required("REDIS_URL")
+if not REDIS_URL.startswith("rediss://") and not env_bool("REDIS_ALLOW_PLAINTEXT", False):
+    raise ImproperlyConfigured(
+        "REDIS_URL must use TLS (rediss://). Set REDIS_ALLOW_PLAINTEXT=true only for a "
+        "Redis reachable solely on a private network, and record that in DECISIONS.md."
+    )
 CACHES = {
     "default": {
         "BACKEND": "django.core.cache.backends.redis.RedisCache",
-        "LOCATION": env_required("REDIS_URL"),
+        "LOCATION": REDIS_URL,
+        "OPTIONS": {"socket_connect_timeout": 2, "socket_timeout": 2},
     }
 }
+
+# Number of reverse proxies we control that append to X-Forwarded-For. Leave 0
+# unless the platform documents exactly how many hops it adds; a wrong value lets
+# clients spoof their IP and evade rate limits.
+ALLAUTH_TRUSTED_PROXY_COUNT = env_int("ALLAUTH_TRUSTED_PROXY_COUNT", 0)
+ACCOUNT_DEFAULT_HTTP_PROTOCOL = "https"
 
 # ------------------------------------------------------------------ transport security
 SECURE_SSL_REDIRECT = True

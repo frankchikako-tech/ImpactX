@@ -13,9 +13,9 @@ import dj_database_url
 import django_stubs_ext
 from django.utils.csp import CSP
 
-from .env import env_int, env_list, env_str
+from .env import env_bool, env_int, env_list, env_str
 
-# Allows generic annotations such as UserChangeForm[User] at runtime.
+# Allows generic annotations such as admin.ModelAdmin[User] at runtime.
 django_stubs_ext.monkeypatch()
 
 BASE_DIR = Path(__file__).resolve().parent.parent.parent
@@ -29,22 +29,29 @@ CSRF_TRUSTED_ORIGINS: list[str] = env_list("DJANGO_CSRF_TRUSTED_ORIGINS")
 
 # --------------------------------------------------------------------------- apps
 INSTALLED_APPS = [
-    "django.contrib.admin",
+    # First so its management commands override Django's (createsuperuser is
+    # disabled in favour of bootstrap_administrator).
+    "apps.accounts",
+    "apps.access.admin_config.ImpactXAdminConfig",  # replaces django.contrib.admin
     "django.contrib.auth",
     "django.contrib.contenttypes",
     "django.contrib.sessions",
     "django.contrib.messages",
     "whitenoise.runserver_nostatic",
     "django.contrib.staticfiles",
+    "allauth",
+    "allauth.account",
     # ImpactX modules — see docs/ARCHITECTURE.md for boundaries.
     "apps.core",
-    "apps.accounts",
+    "apps.access",
+    "apps.audit",
     "apps.public",
     "apps.ai",
 ]
 
 MIDDLEWARE = [
     "apps.core.middleware.RequestIDMiddleware",
+    "apps.core.middleware.SharedStoreUnavailableMiddleware",
     "django.middleware.security.SecurityMiddleware",
     "whitenoise.middleware.WhiteNoiseMiddleware",
     "django.middleware.csp.ContentSecurityPolicyMiddleware",
@@ -53,6 +60,7 @@ MIDDLEWARE = [
     "django.middleware.common.CommonMiddleware",
     "django.middleware.csrf.CsrfViewMiddleware",
     "django.contrib.auth.middleware.AuthenticationMiddleware",
+    "allauth.account.middleware.AccountMiddleware",
     "django.contrib.messages.middleware.MessageMiddleware",
     "django.middleware.clickjacking.XFrameOptionsMiddleware",
 ]
@@ -73,6 +81,7 @@ TEMPLATES = [
                 "django.contrib.auth.context_processors.auth",
                 "django.contrib.messages.context_processors.messages",
                 "apps.core.context_processors.site",
+                "apps.access.context_processors.staff_nav",
             ],
         },
     },
@@ -89,7 +98,7 @@ DATABASES = {
 DEFAULT_AUTO_FIELD = "django.db.models.BigAutoField"
 
 # -------------------------------------------------------------------------- cache
-CACHES = {
+CACHES: dict[str, dict[str, object]] = {
     "default": {
         "BACKEND": "django.core.cache.backends.locmem.LocMemCache",
         "LOCATION": "impactx-default",
@@ -98,6 +107,20 @@ CACHES = {
 
 # ------------------------------------------------------------------ authentication
 AUTH_USER_MODEL = "accounts.User"
+
+# allauth's backend only. It authenticates by email, runs a dummy hash for unknown
+# addresses (timing equalisation) and inherits ModelBackend's is_active checks.
+AUTHENTICATION_BACKENDS = ["allauth.account.auth_backends.AuthenticationBackend"]
+
+LOGIN_URL = "account_login"
+LOGIN_REDIRECT_URL = "accounts:dashboard"
+
+# Public self-registration. Off unless explicitly enabled (ADR-012).
+SIGNUP_ENABLED = env_bool("IMPACTX_SIGNUP_ENABLED", False)
+
+# Password reset links: single use (bound to the password hash and last login)
+# and valid for one hour.
+PASSWORD_RESET_TIMEOUT = 60 * 60
 
 # Argon2id first (OWASP recommendation); others retained only to verify and
 # transparently upgrade legacy hashes.
@@ -115,8 +138,59 @@ AUTH_PASSWORD_VALIDATORS = [
         "OPTIONS": {"min_length": 12},
     },
     {"NAME": "django.contrib.auth.password_validation.CommonPasswordValidator"},
-    {"NAME": "django.contrib.auth.password_validation.NumericPasswordValidator"},
+    {"NAME": "apps.accounts.validators.ContextWordsValidator"},
+    # No composition rules (ASVS V6.2.5): Django's NumericPasswordValidator is
+    # deliberately not used. Length, common-password and context checks apply.
 ]
+
+# ------------------------------------------------------------------------ allauth
+ACCOUNT_ADAPTER = "apps.accounts.adapter.AccountAdapter"
+ACCOUNT_LOGIN_METHODS = {"email"}
+ACCOUNT_SIGNUP_FIELDS = ["email*", "password1*", "password2*"]
+ACCOUNT_USER_MODEL_USERNAME_FIELD = None
+ACCOUNT_UNIQUE_EMAIL = True
+ACCOUNT_EMAIL_VERIFICATION = "mandatory"  # no sign-in until the address is verified
+ACCOUNT_EMAIL_CONFIRMATION_EXPIRE_DAYS = 1
+ACCOUNT_CHANGE_EMAIL = True  # one address per account; changes are re-verified
+ACCOUNT_LOGIN_ON_EMAIL_CONFIRMATION = False
+ACCOUNT_LOGIN_ON_PASSWORD_RESET = False
+ACCOUNT_LOGOUT_ON_GET = False  # logout is POST-only (CSRF protected)
+# Changing the password invalidates every other session through Django's session
+# auth hash; the session that made the change stays signed in.
+ACCOUNT_LOGOUT_ON_PASSWORD_CHANGE = False
+ACCOUNT_SESSION_REMEMBER = False  # no "remember me"; sessions end with the browser or 12 h
+ACCOUNT_PREVENT_ENUMERATION = True
+ACCOUNT_EMAIL_UNKNOWN_ACCOUNTS = False  # don't email arbitrary addresses (mail-bomb vector)
+ACCOUNT_EMAIL_NOTIFICATIONS = True  # notify users of password and email changes
+ACCOUNT_REAUTHENTICATION_REQUIRED = True
+ACCOUNT_REAUTHENTICATION_TIMEOUT = 5 * 60
+ACCOUNT_PASSWORD_INPUT_RENDER_VALUE = False
+ACCOUNT_EMAIL_SUBJECT_PREFIX = "[ImpactX] "
+ACCOUNT_DEFAULT_HTTP_PROTOCOL = "http"  # production overrides to https
+
+# Layered limits (per source IP and per account identifier). Counters live in the
+# default cache: Redis in staging and production.
+#
+# NOTE: allauth keys counters by action and source, not by rate, so two rates with
+# the same source (e.g. "10/m/ip,30/h/ip") share one history and double-count. Use
+# at most one rate per source per action (enforced in tests/test_settings.py).
+#
+# Per-account limits are deliberately short-windowed so an attacker cannot lock a
+# victim out for long, and a completed password reset clears that account's
+# failed-login counter.
+ACCOUNT_RATE_LIMITS = {
+    "login": "30/m/ip",
+    "login_failed": "10/m/ip,8/15m/key",
+    "signup": "10/h/ip",
+    "reset_password": "10/h/ip,3/h/key",
+    "reset_password_from_key": "20/h/ip",
+    "confirm_email": "1/3m/key",
+    "change_password": "5/m/user",
+    "manage_email": "10/m/user",
+    "reauthenticate": "10/m/user",
+}
+# Only trust X-Forwarded-For hops that our own infrastructure adds (prod setting).
+ALLAUTH_TRUSTED_PROXY_COUNT = 0
 
 # ----------------------------------------------------------------------- sessions
 SESSION_ENGINE = "django.contrib.sessions.backends.db"
@@ -124,6 +198,9 @@ SESSION_COOKIE_AGE = 60 * 60 * 12  # 12 hours absolute lifetime
 SESSION_COOKIE_HTTPONLY = True
 SESSION_COOKIE_SAMESITE = "Lax"
 SESSION_EXPIRE_AT_BROWSER_CLOSE = False
+
+# Flash messages live in the session, so no extra (unprefixed) cookie is set.
+MESSAGE_STORAGE = "django.contrib.messages.storage.session.SessionStorage"
 
 CSRF_COOKIE_HTTPONLY = True
 CSRF_COOKIE_SAMESITE = "Lax"

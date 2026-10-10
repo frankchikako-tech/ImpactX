@@ -95,15 +95,101 @@ budget, and which data classes may be sent. The deploy check warns whenever
 keys and inline `key=value` secrets. SQL logging is capped at WARNING.
 **Consequences.** Redaction is a safety net; code must still avoid logging sensitive data.
 
-## ADR-011 Authentication library for Phase 2 — **Proposed (needs approval)**
+## ADR-011 django-allauth for authentication — Accepted (approved 2026-10-10)
 
-**Context.** Phase 2 needs signup, email verification, login throttling, password reset,
-MFA (TOTP and WebAuthn) and, later, social or SSO login.
-**Proposal.** `django-allauth` (actively maintained, 65.x as of 2026-10) with its MFA
-module, rather than writing custom flows.
-**Alternatives.** Django's built-in auth views plus `django-otp` (more glue code, which is
-more custom security code); a hosted identity provider (adds cost and a data processor,
-and less control over the founder experience).
+**Context.** Phase 2 needs sign-up, email verification, login throttling, password reset
+and change, and enumeration resistance, with MFA to follow.
+**Decision.** `django-allauth` 65.19.7, `account` app only (no social login, no phone,
+no headless API). We verified its rate limiter, client-IP handling, timing equalisation
+and enumeration behaviour by reading its source before configuring it. It is configured
+through `ACCOUNT_*` settings and a project adapter (`apps/accounts/adapter.py`), and the
+UI is restyled through its supported element and layout templates.
+**Consequences.** We inherit allauth's security fixes, so it is covered by the release
+cooldown exception (ADR-005 amendment). Two upstream behaviours shaped our
+configuration. (1) Rate-limit counters are keyed by action and source, not by rate, so
+two rates with the same source double-count; we configure at most one rate per source
+(enforced by `tests/test_settings.py`). (2) The `login_failed` limit is enforced as a
+form error (HTTP 200), not HTTP 429. `email_change.html` is overridden because upstream
+uses an inline style that our CSP blocks.
+
+## ADR-005 amendment — allauth security releases (2026-10-10)
+
+django-allauth is added to `exclude-newer-package` alongside Django, because it is the
+other package guarding authentication. 65.19.5–65.19.7 (published 2026-09-28 to
+2026-10-01) are security releases; 65.19.5 fixes an open redirect in the core `account`
+module. Each pinned date names the newest release whose changelog was reviewed.
+
+## ADR-012 Registration behind a feature flag, off by default — Accepted
+
+**Decision.** `IMPACTX_SIGNUP_ENABLED` (default `false`) controls self-registration
+through the adapter's `is_open_for_signup`. While it is closed the sign-up page explains
+this and no form is shown; POST attempts are refused and audited. Self-registered users
+get only the Founder role.
+**Consequences.** Turning registration on for real people still requires D4 (email
+provider), D6 (legal review) and MFA for privileged roles (ADR-016).
+
+## ADR-013 Code-defined roles and permissions; deny by default — Accepted
+
+**Context.** Django's groups and permissions are editable at runtime through the admin,
+which makes the effective privileges hard to review and easy to widen by accident.
+**Decision.** Six roles (`apps/access/roles.py`) map to a fixed permission table in code.
+`RoleAssignment` rows record grants with grantor, reason and revocation history. Two
+checks always apply: `has_perm` (global, from roles) and `can(user, action, obj)` (per
+object, via registered policies). Unknown permissions, unknown object types, inactive
+and unverified accounts are all denied. Only `apps.access.services` changes roles or
+account status; it forbids self-modification and removing the last administrator, and
+audits denials. Django's `is_staff` is derived from the Administrator role;
+`is_superuser` is never granted, and `createsuperuser` is disabled in favour of the
+audited `bootstrap_administrator` command.
+**Consequences.** Changing what a role can do requires a code change and review.
+Founder, mentor, partner and reviewer roles carry no global powers yet; their object
+permissions arrive with ventures (Phase 3) and assignments (Phase 4).
+
+## ADR-014 Application-level append-only audit trail — Accepted
+
+**Decision.** `AuditEvent` rows store event type, outcome, actor and target UUID
+snapshots (no foreign keys), request ID, client IP and small redacted metadata. Failed
+logins store a keyed HMAC of the attempted identifier, never the raw value. Rows are
+append-only at the model and queryset level, and on PostgreSQL also via triggers that
+reject UPDATE, DELETE and TRUNCATE. Every event is mirrored to the JSON log stream.
+**Limitations (explicit).** This is tamper-*resistant*, not tamper-proof. A database
+owner or superuser can drop the trigger and edit rows. Tamper-evidence requires shipping
+logs to separate write-once storage (operations work at deployment). The trigger also
+means Django `TransactionTestCase` and `flush` cannot be used against PostgreSQL.
+
+## ADR-015 Rate limiting on a shared Redis store; fail closed — Accepted
+
+**Decision.** allauth's built-in limiter, configured with one per-IP and one per-account
+rate per action (`ACCOUNT_RATE_LIMITS`), on the default cache. Production requires
+`REDIS_URL` with TLS (`rediss://`) unless `REDIS_ALLOW_PLAINTEXT=true` is set for a
+private-network Redis, with 2-second socket timeouts. Django's Redis backend raises on
+connection errors, so a protected request cannot continue without its check;
+`SharedStoreUnavailableMiddleware` turns that into an audited 503. Locally an in-memory
+cache is used (per process; acceptable only for development and tests).
+**Consequences.** A Redis outage makes login, sign-up and password reset unavailable.
+This is a deliberate availability-for-security trade-off; see OPERATIONS.md §7.
+Per-account limits are short-windowed (8 per 15 minutes) and cleared by a successful
+password reset, which limits deliberate lockout of a victim.
+
+## ADR-016 MFA deferred to the next phase — Accepted (with risk)
+
+**Context.** ASVS 6.3.3 (L2) requires MFA. allauth's MFA module needs extra dependencies
+(`qrcode`; `fido2` for WebAuthn) and UX work, and was outside the Phase 2 brief.
+**Decision.** Ship Phase 2 without MFA, keep registration closed, and make MFA for
+Administrator and Staff roles the first task of the next phase, before any privileged
+account is created in a shared environment.
+**Risk.** Until then, privileged accounts are protected by a password, rate limiting,
+mandatory verification, reauthentication for sensitive actions and audit, but not by a
+second factor.
+
+## ADR-017 Password policy aligned to ASVS 5.0.0 — Accepted
+
+**Decision.** Minimum 12 characters, no maximum below 64 (Django imposes none), no
+composition rules (Django's `NumericPasswordValidator` removed, per V6.2.5), a
+common-password list (about 20,000 entries) and a documented context-word list
+(`apps/accounts/validators.py`), with no forced rotation.
+**Deviation.** ASVS strongly recommends 15 characters; we chose 12 to balance mobile
+entry, and will revisit with MFA. Breached-password checking (V6.2.12) is open (D11).
 
 ---
 
@@ -111,13 +197,16 @@ and less control over the founder experience).
 
 | # | Decision | Why it matters | Placeholder now |
 |---|---|---|---|
-| D1 | Approve ADR-011 (django-allauth) | Blocks Phase 2 | — |
-| D2 | Hosting platform and region | Latency, cost, data residency, backup features | None; not deployed |
-| D3 | Production domain | HSTS, cookies, security.txt, email sender | `example.test` in tests |
-| D4 | Transactional email provider | Verification and reset emails | SMTP placeholders |
-| D5 | Security contact address | Vulnerability reporting | Pending in SECURITY.md |
-| D6 | Legal review: NDPA 2023 obligations (DPO, registration, lawful basis), consent for any under-18 participants, privacy notice, terms | Must precede any real data collection | Landing page states no data is collected |
+| D1 | ~~Approve ADR-011~~ | Approved 2026-10-10 | — |
+| D2 | Hosting platform and region | Latency, cost, data residency, managed Redis/PostgreSQL, backup features | None; not deployed |
+| D3 | Production domain | HSTS, cookies, security.txt, email links | `example.test` in tests |
+| D4 | Transactional email provider (with DPA) | Verification, reset and security-notification emails; blocks opening registration | SMTP placeholders; console/locmem backends locally |
+| D5 | Security contact address | Vulnerability reporting, security.txt | Pending in SECURITY.md |
+| D6 | Legal review: NDPA 2023 (DPO, registration, lawful basis, retention), consent for any under-18 participants, privacy notice, terms | Must precede any real data collection or opening registration | Registration closed; no founder data |
 | D7 | Eligibility criteria and the relationship with BYU-Pathway (naming, any endorsement) | Public copy must not imply endorsement | Copy says "starting with BYU-Pathway students in Nigeria" only |
 | D8 | Funding programme terms (source of funds, regulation, who decides) | Fund stage copy and workflows | Copy states funding is not currently offered |
 | D9 | AI provider and data-processing terms | Phase 6 | Disabled |
-| D10 | Committing the initial scaffold to Git and adding a remote | Project hygiene | Repo initialised, nothing committed |
+| D10 | ~~Initial Git commit~~ / remote | Commit `029dfad` done locally; remote not yet chosen | No remote configured |
+| D11 | Breached-password checking (ASVS 6.2.12): external k-anonymity range API vs. locally hosted breach corpus | Outbound call to a third party vs. a large local dataset | Not implemented |
+| D12 | Session inactivity timeout (ASVS 7.3.1) for founders vs. staff | Usability on shared or mobile devices vs. risk | Absolute 12 h and ends with the browser; no idle timeout |
+| D13 | Number of trusted reverse proxies on the chosen platform (`ALLAUTH_TRUSTED_PROXY_COUNT`) | A wrong value lets clients spoof IPs and evade rate limits | 0 (trust none) |

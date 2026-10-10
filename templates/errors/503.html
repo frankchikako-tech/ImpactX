@@ -1,0 +1,7 @@
+{% extends "errors/_state.html" %}
+{% load ui %}
+{% block title %}Temporarily unavailable · ImpactX{% endblock %}
+{% block icon_variant %} state__icon--danger{% endblock %}
+{% block state_icon %}{% icon "alert" %}{% endblock %}
+{% block state_title %}This is temporarily unavailable{% endblock %}
+{% block state_body %}A security service we rely on is not responding, so we have paused this action rather than continue without it. Please try again shortly.{% endblock %}

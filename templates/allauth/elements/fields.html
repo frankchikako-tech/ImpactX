@@ -1,0 +1,13 @@
+{% comment %}All allauth forms render through here. Labels are always visible (the
+"unlabeled" hint is ignored for accessibility); errors sit beside their field.{% endcomment %}
+{% with form=attrs.form %}
+  {% for hidden in form.hidden_fields %}{{ hidden }}{% endfor %}
+  {% if form.non_field_errors %}
+    <div class="form-errors" role="alert">
+      {% for error in form.non_field_errors %}<p>{{ error }}</p>{% endfor %}
+    </div>
+  {% endif %}
+  {% for field in form.visible_fields %}
+    {% include "components/field.html" with field=field %}
+  {% endfor %}
+{% endwith %}

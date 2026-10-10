@@ -1,0 +1,35 @@
+{% extends "access/base.html" %}
+{% block page_title %}People{% endblock %}
+{% block content %}
+<header class="page-head">
+  <p class="eyebrow">Directory</p>
+  <h1 class="heading-xl">People</h1>
+</header>
+<form method="get" class="search" role="search">
+  <label for="q" class="visually-hidden">Search by email</label>
+  <input id="q" name="q" type="search" value="{{ query }}" placeholder="Search by email" class="input" autocomplete="off">
+  <button class="btn" type="submit">Search</button>
+</form>
+{% if page.object_list %}
+<div class="table-wrap card">
+  <table class="data-table">
+    <thead><tr><th scope="col">Email</th><th scope="col">Name</th><th scope="col">Status</th><th scope="col">Joined</th></tr></thead>
+    <tbody>
+      {% for person in page.object_list %}
+      <tr>
+        <td><a href="{% url 'access:user_detail' public_id=person.public_id %}">{{ person.email }}</a></td>
+        <td>{{ person.full_name|default:"—" }}</td>
+        <td>{% if person.is_active %}<span class="badge badge--success">Active</span>{% else %}<span class="badge badge--warning">Suspended</span>{% endif %}</td>
+        <td>{{ person.date_joined|date:"j M Y" }}</td>
+      </tr>
+      {% endfor %}
+    </tbody>
+  </table>
+</div>
+{% include "components/pagination.html" %}
+{% else %}
+<div class="card empty">
+  <p>{% if query %}No one matches &ldquo;{{ query }}&rdquo;.{% else %}No accounts yet.{% endif %}</p>
+</div>
+{% endif %}
+{% endblock %}

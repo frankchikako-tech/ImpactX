@@ -1,0 +1,24 @@
+{% extends "allauth/layouts/base.html" %}
+{% load ui %}
+{% block main %}
+<div class="container app-layout">
+  <nav class="app-nav" aria-label="Account">
+    <p class="app-nav__title">Your account</p>
+    <ul>
+      {% url 'accounts:dashboard' as dashboard_url %}{% url 'accounts:profile' as profile_url %}
+      {% url 'account_email' as email_url %}{% url 'account_change_password' as password_url %}
+      <li><a href="{{ dashboard_url }}"{% if request.path == dashboard_url %} aria-current="page"{% endif %}>{% icon "compass" %} Overview</a></li>
+      <li><a href="{{ profile_url }}"{% if request.path == profile_url %} aria-current="page"{% endif %}>{% icon "users" %} Profile</a></li>
+      <li><a href="{{ email_url }}"{% if request.path == email_url %} aria-current="page"{% endif %}>{% icon "file" %} Email address</a></li>
+      <li><a href="{{ password_url }}"{% if request.path == password_url %} aria-current="page"{% endif %}>{% icon "lock" %} Password</a></li>
+    </ul>
+    <form method="post" action="{% url 'account_logout' %}" class="app-nav__logout">
+      {% csrf_token %}
+      <button type="submit" class="btn btn--ghost btn--block">Sign out</button>
+    </form>
+  </nav>
+  <div class="app-content">
+    {% block content %}{% endblock %}
+  </div>
+</div>
+{% endblock %}

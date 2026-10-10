@@ -1,0 +1,39 @@
+{% extends "access/base.html" %}
+{% block page_title %}Audit log{% endblock %}
+{% block content %}
+<header class="page-head">
+  <p class="eyebrow">Security</p>
+  <h1 class="heading-xl">Audit log</h1>
+  <p class="lede">Append-only record of security events. Viewing this page is itself audited.</p>
+</header>
+<form method="get" class="search">
+  <label for="type" class="visually-hidden">Event type</label>
+  <select id="type" name="type" class="input">
+    <option value="">All events</option>
+    {% for value, label in event_types %}<option value="{{ value }}"{% if value == selected_type %} selected{% endif %}>{{ label }}</option>{% endfor %}
+  </select>
+  <button class="btn" type="submit">Filter</button>
+</form>
+{% if page.object_list %}
+<div class="table-wrap card">
+  <table class="data-table data-table--compact">
+    <thead><tr><th scope="col">When (Lagos)</th><th scope="col">Event</th><th scope="col">Outcome</th><th scope="col">Actor</th><th scope="col">Target</th><th scope="col">Request</th></tr></thead>
+    <tbody>
+      {% for e in page.object_list %}
+      <tr>
+        <td>{{ e.occurred_at|date:"j M Y, H:i:s" }}</td>
+        <td>{{ e.get_event_type_display }}</td>
+        <td><span class="badge {% if e.outcome == 'success' %}badge--success{% elif e.outcome == 'denied' %}badge--warning{% else %}badge--neutral{% endif %}">{{ e.get_outcome_display }}</span></td>
+        <td class="mono">{{ e.actor_public_id|default:"—"|truncatechars:13 }}</td>
+        <td class="mono">{{ e.target_public_id|default:"—"|truncatechars:13 }}</td>
+        <td class="mono">{{ e.request_id|default:"—"|truncatechars:13 }}</td>
+      </tr>
+      {% endfor %}
+    </tbody>
+  </table>
+</div>
+{% include "components/pagination.html" %}
+{% else %}
+<div class="card empty"><p>No events recorded{% if selected_type %} for this type{% endif %}.</p></div>
+{% endif %}
+{% endblock %}

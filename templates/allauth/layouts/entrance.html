@@ -1,0 +1,13 @@
+{% extends "allauth/layouts/base.html" %}
+{% load ui %}
+{% block main %}
+<section class="auth">
+  <div class="auth__card card card--raised">
+    {% block content %}{% endblock %}
+  </div>
+  <p class="auth__footnote">
+    {% icon "lock" %}
+    <span>ImpactX will never ask for your password by email or phone.</span>
+  </p>
+</section>
+{% endblock %}

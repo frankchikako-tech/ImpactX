@@ -1,6 +1,7 @@
 # ImpactX architecture
 
-Status: Phase 1 baseline, 2026-10-10. Decisions are recorded in [DECISIONS.md](DECISIONS.md).
+Status: Phase 2 (identity, access control, audit), 2026-10-10. Decisions are recorded in
+[DECISIONS.md](DECISIONS.md).
 
 ## 1. Goals that shape the architecture
 
@@ -23,7 +24,8 @@ Status: Phase 1 baseline, 2026-10-10. Decisions are recorded in [DECISIONS.md](D
 | Framework | Django 6.1 | Mature auth, ORM, migrations, admin, CSRF, a native CSP middleware and a strong security track record |
 | Architecture | Modular monolith | One deployable with enforced module boundaries (ADR-001) |
 | Database | PostgreSQL (prod, staging, CI); SQLite for local dev only | Constraints, transactions, JSONB, full-text search, row-level security available later |
-| Cache / rate limits | Redis (required in production) | Shared counters across workers |
+| Authentication | django-allauth 65.19.7 (`account` only) | Maintained flows for verification, reset, throttling and enumeration resistance (ADR-011) |
+| Cache / rate limits | Redis over TLS (required in production) | Shared counters across workers; fails closed (ADR-015) |
 | UI | Django templates and a hand-built CSS design system; progressive enhancement | Strict CSP, no JS build chain, fast first paint on low-end devices (ADR-003) |
 | Static files | WhiteNoise with hashed, compressed manifest | No separate static server needed; can sit behind a CDN later |
 | App server | Gunicorn behind a TLS-terminating proxy or platform load balancer | Standard and well understood |
@@ -37,9 +39,12 @@ config/                 settings (base / development / test / production), urls,
 apps/
   core/                 cross-cutting: request IDs, security headers, JSON logging with
                         redaction, health probes, error views, system checks, UI template tags
-  accounts/             identity: custom User (email login, UUID public_id). Phase 2: auth flows,
-                        MFA, roles and memberships
-  public/               public marketing pages; no personal-data collection in Phase 1
+  accounts/             identity: custom User (email login, UUID public_id), allauth adapter,
+                        self-service pages, password validators, bootstrap_administrator command
+  access/               authorisation: roles, permission table, object policies, privilege-
+                        changing services, staff console, restricted Django admin site
+  audit/                append-only security audit trail, signal receivers, recording service
+  public/               public marketing pages; no personal-data collection
   ai/                   the ONLY place model providers are called (gateway, providers, types)
 templates/              base layout, partials, error states, page templates
 static/                 design system CSS, page CSS, self-hosted fonts, SVG brand assets
@@ -63,17 +68,117 @@ partners), `funding` (applications, panels; never automated disbursement), `audi
 - `ai` depends on nothing domain-specific. Domain modules build an `AIScope` after their
   own authorisation and pass only the context they are allowed to share.
 
+## 3a. Identity, authorisation and audit (Phase 2)
+
+### Authentication (`apps/accounts`, django-allauth)
+
+| Flow | Behaviour |
+|---|---|
+| Sign-up | Off unless `IMPACTX_SIGNUP_ENABLED=true`. Email and password only. New users get the Founder role and nothing else. |
+| Verification | Mandatory: no sign-in until the primary email is verified. HMAC confirmation links expire after 1 day. |
+| Login | Email and password through allauth's backend only (it runs a dummy hash for unknown emails). Session key rotated on login; session ends with the browser and lasts at most 12 h. |
+| Logout | POST only (CSRF-protected). |
+| Password reset | Link token from Django's generator: single use (bound to the password hash and last login), 1 h lifetime. Identical response for known and unknown emails; unknown addresses are not emailed. |
+| Password change | Requires the current password. All other sessions end (session auth hash); the user is emailed. |
+| Email change | One address per account; requires recent reauthentication and re-verification; the user is notified. |
+| Redirects | `next` accepted only as a local path (adapter `is_safe_url`); absolute, scheme-relative and backslash URLs are rejected. |
+
+There is a single authentication pathway (email and password through allauth). The Django
+admin login redirects to it, and there are no API tokens, social logins or phone codes.
+
+### Authorisation (`apps/access`)
+
+1. **Authentication is not authorisation.** An authenticated user has no permissions
+   unless they are active **and** their primary email is verified.
+2. **Function level:** `has_perm(user, perm)`, derived from active `RoleAssignment` rows
+   and the code-defined table in `roles.py`:
+
+   | Role | Global permissions |
+   |---|---|
+   | Founder, Mentor, Partner, Reviewer | self-service only (object powers arrive with their modules) |
+   | Staff | self-service, `staff.console`, `users.view` |
+   | Administrator | the above plus `users.suspend`, `roles.assign`, `audit.view`, `admin.site` |
+
+3. **Object level:** `can(user, action, obj)` dispatches to a policy registered per model
+   (`object_policies.py`). Unregistered types are denied. Views fetch objects with
+   `get_object_for(request, queryset, action, **lookup)`, which returns **404** both for
+   missing objects and for objects the user may not act on (no existence oracle), and
+   audits the denial.
+4. **Field level:** forms are explicit allowlists (e.g. `ProfileForm` edits only
+   `full_name` and `preferred_name`). Admin privilege fields are read-only. Identifiers
+   come only from the URL and the session, never from hidden fields.
+5. **Privilege changes** go only through `services.py` (`grant_role`, `revoke_role`,
+   `suspend_user`, `reactivate_user`). Each call re-authorises (`roles.assign` /
+   `users.suspend`), forbids self-modification, protects the last administrator, and
+   audits success and denial. Denials are recorded outside the transaction so a rollback
+   cannot erase them. Console actions also require recent reauthentication.
+6. **Django admin** is restricted to the Administrator role (`ImpactXAdminSite`), signs in
+   through allauth, and cannot add or delete users, edit privilege fields or edit
+   role assignments. `is_superuser` grants nothing in ImpactX and is never set.
+
+**How venture-specific permissions will work (Phase 3 onwards).** Each new model that
+holds private data must:
+
+1. expose a UUID `public_id` and never route by integer PK;
+2. provide a queryset method `for_user(user)` that returns only rows the user may see
+   (owner or member via `VentureMembership`, or a reviewer with an active, time-boxed
+   assignment), and use it for every list;
+3. register an object policy (`@register_object_policy(Venture)`) answering each action
+   (`view`, `edit`, `submit_evidence`, `review`, ...) from memberships and assignments;
+4. fetch single objects only through `get_object_for(...)`;
+5. ship an authorisation test matrix (owner, other founder, mentor, assigned or
+   unassigned reviewer, staff, administrator, anonymous) that includes identifier
+   tampering. Staff and administrators get **no** implicit access to venture evidence;
+   break-glass access will be a separate, reasoned and audited permission.
+
+### Audit (`apps/audit`)
+
+`record()` is the only writer. Events cover login success and failure, logout, sign-up,
+blocked sign-up, rate-limit hits, password change, reset requested and completed, email
+confirmed, added, removed and changed, role granted, revoked and denied, access denied,
+suspension and reactivation, profile updates, audit-log views and shared-store outages.
+Each row holds the type, outcome, UTC timestamp, actor and target `public_id`, request
+ID, client IP and small redacted metadata. Integrity layers and limitations are covered
+in ADR-014. Only administrators (`audit.view`) can read the log, and every read is
+itself recorded.
+
+### Rate limiting (allauth on Redis)
+
+| Action | Limit |
+|---|---|
+| login (all attempts) | 30/min per IP |
+| login_failed | 10/min per IP **and** 8 per 15 min per account identifier |
+| signup | 10/h per IP |
+| reset_password | 10/h per IP **and** 3/h per email |
+| reset_password_from_key | 20/h per IP |
+| confirm_email (resend) | 1 per 3 min per email |
+| change_password / manage_email / reauthenticate | 5 / 10 / 10 per min per user |
+
+IP addresses come from `REMOTE_ADDR` unless `ALLAUTH_TRUSTED_PROXY_COUNT` says how many
+proxy hops to trust. Per-account limits apply to unknown identifiers too, so they reveal
+nothing. If the store is unreachable, requests fail with 503 rather than skipping the
+check (ADR-015).
+
+### Sessions
+
+Server-side database sessions. `HttpOnly`, `SameSite=Lax`, `Secure` with the `__Host-`
+prefix in production. Rotated on login. Absolute lifetime 12 h, and the cookie ends when
+the browser closes. Unlimited concurrent sessions per account. A password change ends
+all other sessions, and suspension makes every session unusable on its next request.
+There is no idle timeout yet (D12) and no self-service session list yet (ASVS 7.5.2).
+
 ## 4. Request and data flow
 
 ```
 Browser ──HTTPS──▶ TLS proxy / LB ──▶ Gunicorn ──▶ Django middleware chain ──▶ view ──▶ service ──▶ ORM ──▶ PostgreSQL
                                                     │
                                                     ├ RequestID (correlation, log-injection-safe)
+                                                    ├ SharedStoreUnavailable (Redis down → audited 503, never "unlimited")
                                                     ├ SecurityMiddleware (HSTS, SSL redirect, nosniff, COOP, referrer)
                                                     ├ WhiteNoise (hashed static files)
                                                     ├ CSP (strict, per-request nonce available)
                                                     ├ SecurityHeaders (Permissions-Policy, CORP, no-store when signed in)
-                                                    ├ Sessions → CSRF → Authentication → Messages → X-Frame-Options
+                                                    ├ Sessions → CSRF → Authentication → allauth Account → Messages → X-Frame-Options
 ```
 
 **Private data path (Phase 2 onwards):** view → `require_login` → service obtains the

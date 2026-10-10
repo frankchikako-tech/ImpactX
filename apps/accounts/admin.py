@@ -1,41 +1,55 @@
-from typing import ClassVar
+"""User admin for administrators.
+
+Privilege and status fields are read-only here. Roles, suspension and
+reactivation go through the staff console, which calls the audited services in
+apps.access.services. Accounts are not created or deleted from the admin.
+"""
+
+from typing import Any, ClassVar
 
 from django.contrib import admin
-from django.contrib.auth.admin import UserAdmin as DjangoUserAdmin
-from django.contrib.auth.forms import AdminUserCreationForm, UserChangeForm
+from django.http import HttpRequest
+
+from apps.access.policy import has_perm
+from apps.access.roles import Perm
 
 from .models import User
 
 
-class ImpactXUserChangeForm(UserChangeForm[User]):
-    class Meta:
-        model = User
-        fields = "__all__"
-
-
-class ImpactXUserCreationForm(AdminUserCreationForm[User]):
-    class Meta:
-        model = User
-        fields = ("email",)
-
-
 @admin.register(User)
-class UserAdmin(DjangoUserAdmin[User]):
-    form = ImpactXUserChangeForm
-    add_form = ImpactXUserCreationForm
+class UserAdmin(admin.ModelAdmin[User]):
     ordering = ("email",)
     list_display = ("email", "full_name", "is_active", "is_staff", "date_joined")
-    list_filter = ("is_active", "is_staff", "is_superuser")
+    list_filter = ("is_active", "is_staff")
     search_fields = ("email", "full_name")
-    readonly_fields = ("public_id", "last_login", "date_joined")
-    fieldsets = (
-        (None, {"fields": ("public_id", "email", "password")}),
-        ("Profile", {"fields": ("full_name", "preferred_name")}),
-        (
-            "Access",
-            {"fields": ("is_active", "is_staff", "is_superuser", "groups", "user_permissions")},
-        ),
-        ("Dates", {"fields": ("last_login", "date_joined")}),
+    fields = (
+        "public_id",
+        "email",
+        "full_name",
+        "preferred_name",
+        "is_active",
+        "is_staff",
+        "last_login",
+        "date_joined",
     )
-    add_fieldsets = ((None, {"classes": ("wide",), "fields": ("email", "password1", "password2")}),)
-    filter_horizontal: ClassVar = ("groups", "user_permissions")
+    # Only display names are editable; email changes must be re-verified by the user.
+    readonly_fields: ClassVar = [
+        "public_id",
+        "email",
+        "is_active",
+        "is_staff",
+        "last_login",
+        "date_joined",
+    ]
+
+    def has_view_permission(self, request: HttpRequest, obj: Any = None) -> bool:
+        return has_perm(request.user, Perm.USERS_VIEW)
+
+    def has_change_permission(self, request: HttpRequest, obj: Any = None) -> bool:
+        return has_perm(request.user, Perm.ADMIN_SITE)
+
+    def has_add_permission(self, request: HttpRequest) -> bool:
+        return False
+
+    def has_delete_permission(self, request: HttpRequest, obj: Any = None) -> bool:
+        return False

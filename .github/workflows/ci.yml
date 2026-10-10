@@ -89,7 +89,7 @@ jobs:
           DJANGO_SECRET_KEY: ci-placeholder-${{ github.run_id }}-not-a-real-secret-0123456789abcdefghij
           DJANGO_ALLOWED_HOSTS: impactx.example.test
           DATABASE_URL: postgres://placeholder:placeholder@localhost:5432/placeholder
-          REDIS_URL: redis://localhost:6379/0
+          REDIS_URL: rediss://localhost:6380/0
           DJANGO_ADMIN_URL_PATH: ci-admin-placeholder
         run: |
           uv run python manage.py check --deploy --fail-level WARNING

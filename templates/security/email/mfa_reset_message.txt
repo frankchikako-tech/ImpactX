@@ -1,0 +1,8 @@
+{% autoescape off %}Hello,
+
+An ImpactX administrator reset two-step verification on your account ({{ occurred_at|date:'j M Y, H:i' }}, Lagos time), and all your sessions were signed out. Sign in and set up your authenticator app again.
+
+If this was you, you don't need to do anything. If it wasn't, change your password, review your sessions under Account > Sessions, and contact the ImpactX team.
+
+This is an automated security message. ImpactX will never ask for your password, verification codes or recovery codes.
+{% endautoescape %}

@@ -503,3 +503,69 @@
   cursor: pointer;
   font-weight: 600;
 }
+
+/* ------------------------------------------------- MFA & sessions (2b) */
+.qr {
+  display: block;
+  width: 220px;
+  max-width: 100%;
+  height: auto;
+  padding: var(--space-3);
+  background: #ffffff; /* QR codes need a light quiet zone, also in dark mode */
+  border: 1px solid var(--color-line);
+  border-radius: var(--radius-md);
+}
+
+.codes-card {
+  display: grid;
+  gap: var(--space-5);
+  max-width: 40rem;
+}
+
+.code-list {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(17rem, 1fr));
+  gap: var(--space-2) var(--space-5);
+  padding-left: var(--space-6);
+  font-family: var(--font-mono);
+  font-size: var(--text-md);
+  letter-spacing: 0.04em;
+}
+
+.code-list code {
+  overflow-wrap: anywhere;
+}
+
+.session-list {
+  list-style: none;
+  display: grid;
+  gap: var(--space-3);
+}
+
+.session {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-4);
+}
+
+.session__main {
+  display: grid;
+  gap: var(--space-1);
+  min-width: 0;
+}
+
+.session__device {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-2);
+  font-weight: 600;
+}
+
+.session__device svg {
+  width: 1rem;
+  height: 1rem;
+  color: var(--color-primary);
+}

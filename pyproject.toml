@@ -10,7 +10,9 @@ dependencies = [
     "argon2-cffi>=25.1.0",
     "dj-database-url>=3.0",
     "django-stubs-ext>=6.1",
-    "django-allauth>=65.19.7,<66",
+    # [mfa] adds qrcode (TOTP setup QR) and fido2: allauth imports fido2 whenever it
+    # validates any authenticator, even with WebAuthn disabled (verified 2026-10-10).
+    "django-allauth[mfa]>=65.19.7,<66",
     "psycopg[binary]>=3.3",
     "whitenoise>=6.9",
 ]

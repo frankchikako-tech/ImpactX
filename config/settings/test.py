@@ -33,3 +33,5 @@ STORAGES = {
 # environments serve the collectstatic output instead.
 WHITENOISE_AUTOREFRESH = True
 WHITENOISE_USE_FINDERS = True
+
+SECURITY_NOTIFICATIONS_ENABLED = True

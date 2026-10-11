@@ -12,5 +12,7 @@ urlpatterns = [
     path("users/<uuid:public_id>/roles/revoke/", views.revoke_role, name="revoke_role"),
     path("users/<uuid:public_id>/suspend/", views.suspend, name="suspend"),
     path("users/<uuid:public_id>/reactivate/", views.reactivate, name="reactivate"),
+    path("users/<uuid:public_id>/mfa/reset/", views.reset_mfa, name="reset_mfa"),
+    path("users/<uuid:public_id>/sessions/revoke/", views.revoke_sessions, name="revoke_sessions"),
     path("audit/", views.audit_log, name="audit"),
 ]

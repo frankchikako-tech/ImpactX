@@ -126,4 +126,68 @@ design (ADR-015).
 | Django admin `LogEntry` | Admin changes to user display names | DB rows | Primary database | Administrators |
 
 Never log or audit passwords, reset or confirmation keys, session IDs, cookies, raw form
-bodies or full email addresses of failed login attempts.
+bodies or full email addresses of failed login attempts. The same applies to TOTP
+secrets, one-time codes, recovery codes, and breached-password hashes or prefixes.
+
+## 9. Privileged accounts: onboarding, MFA and recovery (ADR-018)
+
+**First administrator (new environment).**
+1. `uv run python manage.py bootstrap_administrator --email <address>` on the server
+   (the password is prompted).
+2. They sign in, open **Account → Security** and set up an authenticator app. Until they
+   do, the account has no staff permissions; the dashboard explains why.
+3. They confirm a code (the "Confirm a code" button), generate recovery codes, and store
+   them offline. Staff tools then unlock for that session.
+
+**Granting staff or administrator roles** (console, needs a fresh code): grant the role.
+The person then enrols TOTP themselves. Nobody can enrol, or grant roles, on someone
+else's behalf, and nobody can change their own roles.
+
+**Existing privileged accounts after deploying Phase 2b.** No one is enrolled
+automatically. Their roles remain, but staff tools stay locked until they enrol and use a
+code. Before deploying: tell privileged users, and confirm at least two administrators
+can enrol, so a console reset remains possible.
+
+**Lost device.**
+| Situation | Procedure |
+|---|---|
+| Has recovery codes | Sign in, enter a recovery code at the code prompt, then generate new codes and set up the new device. Using a code notifies the user and is audited. |
+| No recovery codes; another administrator exists | The administrator verifies identity out of band (video call with ID, a known phone number, in person; never email alone), then uses **Reset two-step verification** on the person's console page and records how identity was checked. This removes the authenticator and codes, ends all of their sessions, and grants nothing. The person re-enrols. |
+| The only administrator has lost both | Server operator runs `uv run python manage.py reset_mfa --email <address> --reason "<how identity was verified>"`, then the administrator signs in and re-enrols. Audited (`via: cli`). |
+
+Never disable MFA enforcement or edit `RoleAssignment` rows to "help" someone back in.
+
+## 10. Session revocation in incidents
+
+| Event | Action | Effect |
+|---|---|---|
+| Suspected account compromise | Console: **End all of their sessions**; ask the user to change their password; consider an MFA reset | Every DB session for that user is deleted immediately |
+| Compromised privileged account | Suspend (ends sessions), reset MFA, review the audit log for `access.*` and `mfa.*` events by that actor | Access removed; history preserved |
+| Mass compromise or secret-key leak | Rotate `DJANGO_SECRET_KEY` (no fallback for the leaked key) | All sessions everywhere become invalid |
+| User reports an unknown session | User: **Account → Sessions → Sign out** (needs a fresh code or password) | That session ends |
+
+Alerts to watch (audit event types): `detect.repeated_mfa_failures` (password probably
+known to someone else), `detect.repeated_failures`, `detect.new_source_login`,
+`mfa.recovery_code_used`, `mfa.reset`, `access.privilege_withheld`, `notify.failed`.
+
+## 11. Breached-password check (when enabled, D11)
+
+`IMPACTX_BREACHED_PASSWORD_CHECK=hibp` allows outbound HTTPS to
+`api.pwnedpasswords.com` (allowlist it at the egress proxy if one exists). Monitor
+`auth.breach_check_unavailable`: a sustained rate means the service is unreachable and
+the check is being skipped (fail open). Other password rules still apply.
+
+## 12. CI follow-up: PostgreSQL behaviour is not yet proven
+
+All local tests ran on SQLite. The following run on PostgreSQL only in CI, which has
+**never run** because no remote exists:
+- the audit append-only trigger test (`tests/test_audit.py::test_database_rejects_raw_update_and_delete`, skipped locally);
+- row locking in `revoke_role` (`select_for_update` is a no-op on SQLite);
+- concurrent recovery-code consumption across connections (the conditional UPDATE is
+  atomic on both databases, but cross-connection behaviour has only been reasoned about,
+  not tested);
+- JSON-field lookups used by detection (`metadata__identifier_hash`).
+
+**Action when a remote exists:** push, confirm the `Tests (PostgreSQL)` job passes, and add
+a concurrency test that consumes one recovery code from two database connections at once
+(PostgreSQL only).

@@ -1,0 +1,8 @@
+{% autoescape off %}Hello,
+
+A recovery code was used to sign in to your ImpactX account ({{ occurred_at|date:'j M Y, H:i' }}, Lagos time). Each code works once. If you lost your device, set up your authenticator app again and generate new codes.
+
+If this was you, you don't need to do anything. If it wasn't, change your password, review your sessions under Account > Sessions, and contact the ImpactX team.
+
+This is an automated security message. ImpactX will never ask for your password, verification codes or recovery codes.
+{% endautoescape %}

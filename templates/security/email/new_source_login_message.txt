@@ -1,0 +1,8 @@
+{% autoescape off %}Hello,
+
+Your ImpactX account was signed in to from a network we haven't seen for your account recently ({{ occurred_at|date:'j M Y, H:i' }}, Lagos time). Networks change often, for example on mobile data or a VPN, so this may well have been you.
+
+If this was you, you don't need to do anything. If it wasn't, change your password, review your sessions under Account > Sessions, and contact the ImpactX team.
+
+This is an automated security message. ImpactX will never ask for your password, verification codes or recovery codes.
+{% endautoescape %}

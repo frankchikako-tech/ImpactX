@@ -2,21 +2,20 @@
 
 Each view enforces a global permission (decorator) and, for a specific user,
 the object-level policy (get_object_for). The services re-authorise every change.
-Privilege-changing POSTs require a recent password re-entry (allauth
-reauthentication).
+Privilege-changing POSTs require a fresh second factor (step-up, ADR-018);
+privileged users always have MFA, since without it they hold no permissions.
 """
 
 from __future__ import annotations
 
-from collections.abc import Callable
-from typing import Any, cast
+from typing import Any
 
-from allauth.account.decorators import reauthentication_required as _reauth
 from django.contrib import messages
 from django.core.exceptions import PermissionDenied
 from django.core.paginator import Paginator
 from django.http import HttpRequest, HttpResponse
 from django.shortcuts import redirect, render
+from django.urls import reverse
 from django.views.decorators.http import require_http_methods, require_POST
 
 from apps.accounts.models import User
@@ -24,18 +23,20 @@ from apps.audit.models import AuditEvent, EventType, Outcome
 from apps.audit.services import record
 
 from . import services
-from .decorators import get_object_for, permission_required
-from .forms import RoleChangeForm, SuspendForm
+from .decorators import fresh_authentication_required, get_object_for, permission_required
+from .forms import MFAResetForm, RoleChangeForm, SuspendForm
 from .models import RoleAssignment
-from .policy import can
+from .policy import can, has_active_authenticator
 from .roles import Perm, Role
 
 PAGE_SIZE = 25
 
-# allauth is untyped; this keeps view signatures checked.
-reauthentication_required = cast(
-    Callable[[Callable[..., HttpResponse]], Callable[..., HttpResponse]], _reauth
-)
+
+def _detail_url(request: HttpRequest, public_id: Any) -> str:
+    return reverse("access:user_detail", kwargs={"public_id": public_id})
+
+
+fresh_mfa = fresh_authentication_required(_detail_url)
 
 
 @require_http_methods(["GET", "HEAD"])
@@ -73,6 +74,9 @@ def user_detail(request: HttpRequest, public_id: Any) -> HttpResponse:
             "active_roles": [r for r in Role if r.value in active_roles],
             "can_manage_roles": can(request.user, "manage_roles", target),
             "can_change_status": can(request.user, "suspend", target),
+            "can_reset_mfa": can(request.user, "reset_mfa", target),
+            "can_revoke_sessions": can(request.user, "revoke_sessions", target),
+            "target_has_mfa": has_active_authenticator(target),
         },
     )
 
@@ -91,7 +95,7 @@ def _run(request: HttpRequest, target: User, action: Any, success: str) -> HttpR
 
 @require_POST
 @permission_required(Perm.ROLES_ASSIGN)
-@reauthentication_required
+@fresh_mfa
 def grant_role(request: HttpRequest, public_id: Any) -> HttpResponse:
     target = get_object_for(request, User.objects.all(), "manage_roles", public_id=public_id)
     form = RoleChangeForm(request.POST)
@@ -109,7 +113,7 @@ def grant_role(request: HttpRequest, public_id: Any) -> HttpResponse:
 
 @require_POST
 @permission_required(Perm.ROLES_ASSIGN)
-@reauthentication_required
+@fresh_mfa
 def revoke_role(request: HttpRequest, public_id: Any) -> HttpResponse:
     target = get_object_for(request, User.objects.all(), "manage_roles", public_id=public_id)
     form = RoleChangeForm(request.POST)
@@ -127,7 +131,7 @@ def revoke_role(request: HttpRequest, public_id: Any) -> HttpResponse:
 
 @require_POST
 @permission_required(Perm.USERS_SUSPEND)
-@reauthentication_required
+@fresh_mfa
 def suspend(request: HttpRequest, public_id: Any) -> HttpResponse:
     target = get_object_for(request, User.objects.all(), "suspend", public_id=public_id)
     form = SuspendForm(request.POST)
@@ -142,7 +146,7 @@ def suspend(request: HttpRequest, public_id: Any) -> HttpResponse:
 
 @require_POST
 @permission_required(Perm.USERS_SUSPEND)
-@reauthentication_required
+@fresh_mfa
 def reactivate(request: HttpRequest, public_id: Any) -> HttpResponse:
     target = get_object_for(request, User.objects.all(), "reactivate", public_id=public_id)
     return _run(
@@ -150,6 +154,34 @@ def reactivate(request: HttpRequest, public_id: Any) -> HttpResponse:
         target,
         lambda: services.reactivate_user(request.user, target, request=request),
         "Account reactivated.",
+    )
+
+
+@require_POST
+@permission_required(Perm.MFA_RESET)
+@fresh_mfa
+def reset_mfa(request: HttpRequest, public_id: Any) -> HttpResponse:
+    target = get_object_for(request, User.objects.all(), "reset_mfa", public_id=public_id)
+    form = MFAResetForm(request.POST)
+    reason = form.cleaned_data["reason"] if form.is_valid() else ""
+    return _run(
+        request,
+        target,
+        lambda: services.reset_mfa(request.user, target, reason=reason, request=request),
+        "Two-factor authentication reset. Their sessions have ended; they must enrol again.",
+    )
+
+
+@require_POST
+@permission_required(Perm.SESSIONS_REVOKE)
+@fresh_mfa
+def revoke_sessions(request: HttpRequest, public_id: Any) -> HttpResponse:
+    target = get_object_for(request, User.objects.all(), "revoke_sessions", public_id=public_id)
+    return _run(
+        request,
+        target,
+        lambda: services.revoke_sessions(request.user, target, request=request),
+        "All of their sessions have ended.",
     )
 
 

@@ -79,6 +79,9 @@ def test_valid_production_config_loads_with_secure_defaults():
         ({"DJANGO_DEBUG": "true"}, "DJANGO_DEBUG"),
         ({"IMPACTX_ENVIRONMENT": "dev"}, "IMPACTX_ENVIRONMENT"),
         ({"REDIS_URL": "redis://cache.example.test:6379/0"}, "TLS"),
+        ({"IMPACTX_SESSION_IDLE_TIMEOUT_SECONDS": "0"}, "Idle timeouts"),
+        ({"IMPACTX_PRIVILEGED_IDLE_TIMEOUT_SECONDS": "7200"}, "privileged idle timeout"),
+        ({"IMPACTX_BREACHED_PASSWORD_CHECK": "sometimes"}, "IMPACTX_BREACHED_PASSWORD_CHECK"),
     ],
 )
 def test_production_refuses_unsafe_configuration(overrides, message):
@@ -174,3 +177,39 @@ def test_admin_is_the_restricted_impactx_site():
 
     assert isinstance(admin.site, ImpactXAdminSite)
     assert settings.INSTALLED_APPS[0] == "apps.accounts", "createsuperuser override must win"
+
+
+# --------------------------------------------- Phase 2b: privileged hardening
+
+
+def test_mfa_settings_are_secure():
+    assert settings.MFA_SUPPORTED_TYPES == ["totp"], "allauth's reversible recovery codes off"
+    assert settings.MFA_TRUST_ENABLED is False, "no 'trust this browser' MFA skip"
+    assert settings.MFA_TOTP_TOLERANCE == 0
+    assert getattr(settings, "MFA_TOTP_INSECURE_BYPASS_CODE", None) is None
+    assert settings.MFA_STEP_UP_MAX_AGE <= 5 * 60
+    assert settings.MFA_FORMS["authenticate"] == "apps.accounts.mfa.AuthenticateForm"
+
+
+def test_new_features_default_to_safe_values():
+    from config.settings import base
+
+    assert base.BREACHED_PASSWORD_CHECK == "off", "no external calls unless approved (D11)"
+    assert base.SECURITY_NOTIFICATIONS_ENABLED is False, "no emails until D4"
+    assert 0 < base.PRIVILEGED_SESSION_IDLE_TIMEOUT <= base.SESSION_IDLE_TIMEOUT
+
+
+def test_middleware_order_supports_idle_timeout_and_mfa_flag():
+    order = settings.MIDDLEWARE
+    for dependency in (
+        "django.contrib.sessions.middleware.SessionMiddleware",
+        "django.contrib.auth.middleware.AuthenticationMiddleware",
+        "allauth.account.middleware.AccountMiddleware",
+        "django.contrib.messages.middleware.MessageMiddleware",
+    ):
+        assert order.index(dependency) < order.index(
+            "apps.accounts.middleware.IdleTimeoutMiddleware"
+        )
+        assert order.index(dependency) < order.index(
+            "apps.access.middleware.PrivilegedSessionMiddleware"
+        )

@@ -1,0 +1,38 @@
+{% extends "allauth/layouts/manage.html" %}
+{% load ui %}
+{% block head_title %}Sessions{% endblock %}
+{% block content %}
+<header class="page-head">
+  <p class="eyebrow"><a href="{% url 'accounts:security' %}">Security</a></p>
+  <h1 class="heading-xl">Where you're signed in</h1>
+  <p class="lede">Network addresses and device names are approximate and can't identify a person or exact location.</p>
+</header>
+
+{% if sessions %}
+<ul class="session-list" aria-label="Active sessions">
+  {% for s in sessions %}
+  <li class="card session">
+    <div class="session__main">
+      <p class="session__device">{% icon "compass" %} {{ s.device }}{% if s.is_current %} <span class="badge badge--success">This device</span>{% endif %}</p>
+      <p class="small muted">Signed in {{ s.started_at|date:"j M Y, H:i" }} · <span class="mono">{{ s.ip }}</span></p>
+    </div>
+    <form method="post" action="{% url 'accounts:end_session' handle=s.handle %}">
+      {% csrf_token %}
+      <button class="btn{% if not s.is_current %} btn--danger{% endif %}" type="submit">{% if s.is_current %}Sign out here{% else %}Sign out<span class="visually-hidden"> {{ s.device }}</span>{% endif %}</button>
+    </form>
+  </li>
+  {% endfor %}
+</ul>
+{% else %}
+<div class="card empty"><p>No tracked sessions.</p></div>
+{% endif %}
+
+<section class="card form-card" aria-labelledby="others-title">
+  <h2 id="others-title" class="heading-md">Sign out everywhere else</h2>
+  <p class="muted">Ends every other session for your account, including any that started before session tracking was introduced.</p>
+  <form method="post" action="{% url 'accounts:end_other_sessions' %}">
+    {% csrf_token %}
+    <button class="btn btn--danger" type="submit">Sign out of all other sessions</button>
+  </form>
+</section>
+{% endblock %}

@@ -51,6 +51,33 @@ class EventType(models.TextChoices):
     PROFILE_UPDATED = "account.profile_updated", "Profile updated"
     AUDIT_VIEWED = "audit.viewed", "Audit log viewed"
     STORE_UNAVAILABLE = "system.store_unavailable", "Shared store unavailable"
+    # Phase 2b: MFA
+    MFA_ENABLED = "mfa.enabled", "Two-factor authentication enabled"
+    MFA_DISABLED = "mfa.disabled", "Two-factor authentication disabled"
+    MFA_SUCCEEDED = "mfa.succeeded", "Second factor accepted"
+    MFA_FAILED = "mfa.failed", "Second factor rejected"
+    MFA_RESET = "mfa.reset", "Two-factor authentication reset by an administrator"
+    RECOVERY_CODES_GENERATED = "mfa.recovery_codes_generated", "Recovery codes generated"
+    RECOVERY_CODE_USED = "mfa.recovery_code_used", "Recovery code used"
+    PRIVILEGE_WITHHELD = "access.privilege_withheld", "Privileged access withheld (MFA incomplete)"
+    STEP_UP_REQUIRED = "access.step_up_required", "Fresh second factor required"
+    # Phase 2b: sessions
+    SESSION_REVOKED = "session.revoked", "Session ended by user"
+    SESSIONS_REVOKED_OTHERS = "session.revoked_others", "Other sessions ended by user"
+    SESSIONS_REVOKED_ALL = "session.revoked_all", "All sessions ended"
+    SESSION_IDLE_EXPIRED = "session.idle_expired", "Session ended after inactivity"
+    # Phase 2b: passwords and detection
+    BREACHED_PASSWORD_REJECTED = "auth.breached_password_rejected", "Breached password rejected"
+    BREACH_CHECK_UNAVAILABLE = (
+        "auth.breach_check_unavailable",
+        "Breached-password check unavailable",
+    )
+    NEW_SOURCE_LOGIN = "detect.new_source_login", "Sign-in from a new network"
+    REPEATED_FAILURES = "detect.repeated_failures", "Repeated failed sign-ins"
+    REPEATED_MFA_FAILURES = "detect.repeated_mfa_failures", "Repeated second-factor failures"
+    NOTIFICATION_SENT = "notify.sent", "Security notification sent"
+    NOTIFICATION_SKIPPED = "notify.skipped", "Security notification not sent"
+    NOTIFICATION_FAILED = "notify.failed", "Security notification failed"
 
 
 class Outcome(models.TextChoices):

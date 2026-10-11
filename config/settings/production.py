@@ -10,7 +10,13 @@ from __future__ import annotations
 from django.core.exceptions import ImproperlyConfigured
 
 from .base import *  # noqa: F403
-from .base import ADMIN_URL_PATH, DATABASES
+from .base import (
+    ADMIN_URL_PATH,
+    BREACHED_PASSWORD_CHECK,
+    DATABASES,
+    PRIVILEGED_SESSION_IDLE_TIMEOUT,
+    SESSION_IDLE_TIMEOUT,
+)
 from .env import env_bool, env_int, env_list, env_required, env_str
 
 ENVIRONMENT = env_str("IMPACTX_ENVIRONMENT") or "production"
@@ -66,6 +72,14 @@ CACHES = {
 # clients spoof their IP and evade rate limits.
 ALLAUTH_TRUSTED_PROXY_COUNT = env_int("ALLAUTH_TRUSTED_PROXY_COUNT", 0)
 ACCOUNT_DEFAULT_HTTP_PROTOCOL = "https"
+
+# --------------------------------------------------------- Phase 2b guard rails
+if SESSION_IDLE_TIMEOUT <= 0 or PRIVILEGED_SESSION_IDLE_TIMEOUT <= 0:
+    raise ImproperlyConfigured("Idle timeouts must be positive in production.")
+if PRIVILEGED_SESSION_IDLE_TIMEOUT > SESSION_IDLE_TIMEOUT:
+    raise ImproperlyConfigured("The privileged idle timeout may not exceed the general one.")
+if BREACHED_PASSWORD_CHECK not in {"off", "hibp"}:
+    raise ImproperlyConfigured("IMPACTX_BREACHED_PASSWORD_CHECK must be 'off' or 'hibp'.")
 
 # ------------------------------------------------------------------ transport security
 SECURE_SSL_REDIRECT = True

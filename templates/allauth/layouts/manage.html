@@ -11,6 +11,9 @@
       <li><a href="{{ profile_url }}"{% if request.path == profile_url %} aria-current="page"{% endif %}>{% icon "users" %} Profile</a></li>
       <li><a href="{{ email_url }}"{% if request.path == email_url %} aria-current="page"{% endif %}>{% icon "file" %} Email address</a></li>
       <li><a href="{{ password_url }}"{% if request.path == password_url %} aria-current="page"{% endif %}>{% icon "lock" %} Password</a></li>
+      {% url 'accounts:security' as security_url %}{% url 'accounts:sessions' as sessions_url %}
+      <li><a href="{{ security_url }}"{% if request.path == security_url or request.path|slice:":13" == "/account/2fa/" %} aria-current="page"{% endif %}>{% icon "shield" %} Security</a></li>
+      <li><a href="{{ sessions_url }}"{% if request.path == sessions_url %} aria-current="page"{% endif %}>{% icon "users" %} Sessions</a></li>
     </ul>
     <form method="post" action="{% url 'account_logout' %}" class="app-nav__logout">
       {% csrf_token %}

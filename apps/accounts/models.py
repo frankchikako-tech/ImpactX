@@ -79,3 +79,23 @@ class User(AbstractBaseUser, PermissionsMixin):
 
     def get_short_name(self) -> str:
         return self.preferred_name or self.full_name or self.email
+
+
+class RecoveryCode(models.Model):
+    """One single-use MFA recovery code, stored only as a SHA-256 digest.
+
+    Codes carry 120 bits of entropy, so a fast hash is appropriate (ASVS 5.0.0
+    V6.5.2 requires a password hash only below 112 bits). Plaintext codes are
+    shown once, when generated, and never stored or logged.
+    """
+
+    user = models.ForeignKey(User, on_delete=models.CASCADE, related_name="recovery_codes")
+    code_hash = models.CharField(max_length=64, unique=True)
+    created_at = models.DateTimeField(auto_now_add=True)
+    used_at = models.DateTimeField(null=True, blank=True)
+
+    class Meta:
+        indexes: ClassVar = [models.Index(fields=["user", "used_at"])]
+
+    def __str__(self) -> str:
+        return f"Recovery code for {self.user_id} ({'used' if self.used_at else 'unused'})"

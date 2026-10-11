@@ -13,3 +13,7 @@ class RoleChangeForm(forms.Form):
 
 class SuspendForm(forms.Form):
     reason = forms.CharField(max_length=200, required=False)
+
+
+class MFAResetForm(forms.Form):
+    reason = forms.CharField(min_length=10, max_length=200)

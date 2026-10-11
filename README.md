@@ -3,10 +3,12 @@
 An evidence-first venture-building platform for young Nigerian founders, starting
 with BYU-Pathway students in Nigeria.
 
-> **Status:** Phase 2 (identity, access control, audit). Working: landing page, sign-in,
-> email verification, password reset and change, roles and permissions, staff console,
-> audit log. **Public registration is closed by default**, and MFA, venture workspaces
-> and AI features do not exist yet. See [docs/ROADMAP.md](docs/ROADMAP.md).
+> **Status:** Phase 2b (privileged-account hardening). Working: landing page, sign-in,
+> email verification, password reset and change, roles and permissions, mandatory
+> two-step verification for staff and administrators, session management, idle timeout,
+> staff console and audit log. **Public registration is closed by default.** Venture
+> workspaces and AI features do not exist yet. Not deployed; not production-ready. See
+> [docs/ROADMAP.md](docs/ROADMAP.md).
 
 ## Local setup
 
@@ -37,11 +39,19 @@ uv run python manage.py bootstrap_administrator --email admin@example.test
 `createsuperuser` is intentionally disabled: superusers would bypass role-based access
 control. Other roles are granted by an administrator in the staff console.
 
+Staff and administrators must set up an authenticator app (Account → Security) and enter
+a code in each session before staff tools unlock. Break-glass reset of a user's two-step
+verification (after verifying their identity):
+`uv run python manage.py reset_mfa --email <address> --reason "<how identity was verified>"`.
+See [docs/OPERATIONS.md](docs/OPERATIONS.md) §9.
+
 | Path | What |
 |---|---|
 | `/account/login/` | Sign in (email + password; verified email required) |
 | `/account/signup/` | Registration: closed unless `IMPACTX_SIGNUP_ENABLED=true` |
 | `/account/` | Your account (overview, profile, email, password) |
+| `/account/security/` | Two-step verification, recovery codes |
+| `/account/sessions/` | Where you're signed in; sign out of sessions |
 | `/staff/` | Staff console (staff: people directory; administrators: roles, suspension, audit log) |
 | `/admin/` | Django admin, administrators only; production requires a non-default path |
 

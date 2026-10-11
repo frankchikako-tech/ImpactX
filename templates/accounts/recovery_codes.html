@@ -1,0 +1,33 @@
+{% extends "allauth/layouts/manage.html" %}
+{% load ui %}
+{% block head_title %}Recovery codes{% endblock %}
+{% block content %}
+<header class="page-head">
+  <p class="eyebrow"><a href="{% url 'accounts:security' %}">Security</a></p>
+  <h1 class="heading-xl">Recovery codes</h1>
+  <p class="lede">Each code works once, in place of your authenticator app, if you lose your device.</p>
+</header>
+
+{% if codes %}
+<section class="card codes-card" aria-labelledby="new-codes">
+  <div class="notice notice--warning" role="alert">
+    {% icon "alert" %}
+    <p><strong>Save these codes now.</strong> They won't be shown again. Store them somewhere safe, such as a password manager or a printed copy kept privately. Your previous codes no longer work.</p>
+  </div>
+  <h2 id="new-codes" class="visually-hidden">Your new recovery codes</h2>
+  <ol class="code-list">
+    {% for code in codes %}<li><code>{{ code }}</code></li>{% endfor %}
+  </ol>
+  <div class="btn-row"><a class="btn btn--primary" href="{% url 'accounts:security' %}">I've saved my codes</a></div>
+</section>
+{% else %}
+<section class="card form-card" aria-labelledby="codes-status">
+  <h2 id="codes-status" class="heading-md">{{ remaining }} unused code{{ remaining|pluralize }}</h2>
+  <p class="muted">For your security, existing codes can't be shown again. Generating a new set replaces all existing codes.</p>
+  <form method="post" class="form">
+    {% csrf_token %}
+    <div class="form__actions"><button class="btn btn--primary" type="submit">Generate new codes</button></div>
+  </form>
+</section>
+{% endif %}
+{% endblock %}

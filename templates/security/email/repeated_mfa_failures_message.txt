@@ -1,0 +1,8 @@
+{% autoescape off %}Hello,
+
+Someone entered your correct password but failed two-step verification several times (around {{ occurred_at|date:'j M Y, H:i' }}, Lagos time). If this wasn't you, your password may be known to someone else: please change it now.
+
+If this was you, you don't need to do anything. If it wasn't, change your password, review your sessions under Account > Sessions, and contact the ImpactX team.
+
+This is an automated security message. ImpactX will never ask for your password, verification codes or recovery codes.
+{% endautoescape %}

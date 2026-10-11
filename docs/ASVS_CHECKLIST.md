@@ -4,7 +4,7 @@
 release CSV (`OWASP_Application_Security_Verification_Standard_5.0.0_en.csv`, GitHub
 release `v5.0.0_release`, 2025-05-30; SHA-256 `6124dba1…6cd5`), retrieved 2026-10-10.
 **Target:** Level 2 overall; Level 3 for administration and audit.
-**Last updated:** Phase 2, 2026-10-10.
+**Last updated:** Phase 2b (privileged-account hardening), 2026-10-11.
 
 **Status key**
 
@@ -19,6 +19,36 @@ tests. Tests marked "PostgreSQL only" run in CI, which has not run yet because n
 is configured.
 
 Test paths below are relative to `tests/`.
+
+## Phase 2b verification record (2026-10-11, local Windows machine, SQLite)
+
+| Check | Result |
+|---|---|
+| `pytest`, run 1 | 261 passed, 1 skipped (`test_audit.py::test_database_rejects_raw_update_and_delete`, PostgreSQL only) |
+| `pytest`, run 2 | 261 passed, 1 skipped (same) |
+| `ruff check` / `ruff format --check` | All checks passed / 103 files formatted |
+| `mypy .` (strict) | No issues in 94 source files |
+| `makemigrations --check --dry-run` | No changes detected |
+| `uv lock --check` | Consistent (62 packages) |
+| `manage.py check` (development settings) | No issues |
+| `check --deploy --fail-level WARNING` (production settings, placeholder values) | No issues (1 documented silence: HSTS preload, ADR-008) |
+| `collectstatic` (production storage) | Succeeded |
+| `pip-audit --strict` (runtime; all including dev) | No known vulnerabilities (both) |
+
+**Not yet verified:**
+- **PostgreSQL-specific behaviour.** CI has never run (no remote). Unverified: the audit
+  append-only trigger, `select_for_update` locking in `revoke_role`, and JSON-field
+  lookups in detection.
+- **Concurrent recovery-code consumption across database connections.** Single-use is
+  tested sequentially (`test_mfa.py::test_recovery_code_consumption_is_atomic`); the
+  atomic conditional UPDATE is reasoned, not tested, under true concurrency. Follow-up:
+  OPERATIONS §12.
+- **One earlier test failure remains unexplained.** A run of `tests/test_csp_pages.py`
+  and `tests/test_settings.py` reported "1 failed, 38 passed" after about 8 hours of
+  wall-clock time (the machine apparently slept mid-run). The failing test was not
+  captured. Three later runs of the same files and of the full suite passed. A
+  time-sensitive test (TOTP codes, session clocks) crossing the sleep is a plausible but
+  unconfirmed cause. Treat it as a possible flaky test until CI history shows otherwise.
 
 ## V6 Authentication
 
@@ -38,41 +68,49 @@ Test paths below are relative to `tests/`.
 | V6.2.9 | 2 | Passwords of ≥ 64 characters permitted | ✅ | `test_auth_flows.py::test_long_passphrases_work_end_to_end`, `test_accounts.py` |
 | V6.2.10 | 2 | No periodic rotation | 🟢 | No expiry configured (by design) |
 | V6.2.11 | 2 | Context word list enforced | ✅ | `test_accounts.py::test_password_policy_rejects_context_words` |
-| V6.2.12 | 2 | Check against breached passwords | ⛔ | Open decision D11 |
+| V6.2.12 | 2 | Check against breached passwords | 🟡 | Built and tested (`test_breached.py`: breached, clean, service failure, lookup cap, change and sign-up paths) but **off by default** pending D11 (ADR-020). Not active until enabled |
 | V6.3.1 | 1 | Credential-stuffing and brute-force controls | ✅ | `test_rate_limits.py` (per-IP, per-account, spoofed XFF, fail-closed) |
 | V6.3.2 | 1 | No default accounts | ✅ | No seeded users; `createsuperuser` disabled: `test_access_views.py::test_createsuperuser_is_disabled` |
-| V6.3.3 | 2 | MFA required | ⛔ | Deferred to next phase (ADR-016). **Highest-priority gap.** |
+| V6.3.3 | 2 | MFA required | 🟡 | **Mandatory for Staff and Administrator** (privileges withheld without TOTP plus MFA in session): `test_mfa.py::test_privileged_user_without_authenticator_gets_no_privileges`, `::test_password_alone_does_not_complete_privileged_sign_in`, `::test_no_alternate_route_bypasses_mfa`. Optional for founders, mentors, partners and reviewers (D16). L2 asks for MFA for all users |
 | V6.3.4 | 2 | No undocumented pathways; consistent strength | ✅ | Admin login redirects to allauth: `test_access_views.py::test_admin_site_requires_administrator_role` |
-| V6.3.5 | 3 | Notify on suspicious authentication attempts | ⛔ | Not implemented |
+| V6.3.5 | 3 | Notify on suspicious authentication attempts | 🟡 | Detection and throttled notifications: `test_detection.py`. Emails only once a provider is approved (D4/D15); events always audited |
 | V6.3.6 | 3 | Email not used as an authentication factor | 🟢 | Login-by-code disabled; email used only for verification and recovery |
 | V6.3.7 | 3 | Notify after authentication-detail changes | 🟡 | Password change notification: `test_auth_flows.py::test_user_is_notified_by_email_after_password_change`; email-change notification enabled (`ACCOUNT_EMAIL_NOTIFICATIONS`) but untested |
 | V6.3.8 | 3 | No user enumeration (messages, codes, timing) | 🟡 | Responses: `test_auth_flows.py::test_login_failure_does_not_reveal_whether_account_exists`, `::test_password_reset_does_not_reveal_whether_account_exists`, `::test_signup_does_not_reveal_existing_accounts`, `test_rate_limits.py::test_unknown_accounts_are_limited_identically`. Timing relies on allauth's dummy hash; not measured |
 | V6.4.1 | 1 | Activation codes random, short-lived, single use | 🟡 | Reset links: `test_auth_flows.py::test_password_reset_token_is_single_use`, `::test_password_reset_token_expires_after_one_hour`. Email confirmation expiry (1 day) configured, not tested |
 | V6.4.2 | 1 | No hints or secret questions | 🟢 | None exist |
-| V6.4.3 | 2 | Reset does not bypass MFA | ➖ | No MFA yet; revisit with ADR-016 |
+| V6.4.3 | 2 | Reset does not bypass MFA | ✅ | Reset never signs in; next sign-in needs the second factor: `test_mfa.py::test_password_reset_does_not_bypass_mfa` |
+| V6.4.4 | 2 | Identity proofing when an MFA factor is lost | 🟡 | Administrator reset requires a recorded identity-check reason and is audited (`test_mfa.py::test_admin_resets_staff_mfa_with_reason`, `::test_mfa_reset_requires_a_reason`); the proofing itself is a documented manual procedure (OPERATIONS §9) |
 | V6.4.6 | 3 | Admin can initiate reset without choosing password | ⛔ | Not implemented (admins cannot set passwords anywhere) |
-| V6.5.x, V6.6.x | 2–3 | MFA / out-of-band factors | ⛔ | Arrive with MFA |
+| V6.5.1 | 2 | Lookup secrets / TOTP usable once | ✅ | Recovery codes: `test_mfa.py::test_recovery_code_signs_in_once_only`, `::test_recovery_code_consumption_is_atomic` (cross-connection concurrency: PostgreSQL CI follow-up, OPERATIONS §12). TOTP: `::test_totp_code_cannot_be_replayed` |
+| V6.5.2 | 2 | Low-entropy lookup secrets hashed with a password hash | ✅ | Codes are 120 bits (≥ 112, so the rule does not demand a password hash) and stored as SHA-256 only: `test_mfa.py::test_recovery_codes_shown_once_and_stored_hashed` |
+| V6.5.3 | 2 | Lookup secrets and TOTP seeds from a CSPRNG | 🟢 | `secrets.choice` (`apps/accounts/mfa.py`); allauth uses `secrets.token_bytes` for TOTP seeds |
+| V6.5.4 | 2 | Lookup secrets ≥ 20 bits | ✅ | 120 bits (24 × base32) |
+| V6.5.5 | 2 | TOTP lifetime defined | 🟢 | 30 s step, tolerance 0 (`test_settings.py::test_mfa_settings_are_secure`) |
+| V6.5.6 | 3 | Authentication factors revocable | ✅ | Users remove TOTP (non-privileged, with step-up); administrators reset: `test_mfa.py::test_founder_can_enrol_and_then_disable_mfa_with_step_up`, `::test_admin_resets_staff_mfa_with_reason` |
+| V6.5.8 | 3 | TOTP checked against a trusted time source | 🟢 | Server clock only; host NTP is an operational requirement |
+| V6.6.x | 2–3 | Out-of-band / SMS / push factors | ➖ | Not offered |
 | V6.7.x, V6.8.x | 2–3 | Cryptographic authenticators / IdP federation | ➖ | Not used |
 
 ## V7 Session management
 
 | ID | L | Requirement (short) | Status | Evidence / gap |
 |---|---|---|---|---|
-| V7.1.1 | 2 | Inactivity and absolute timeouts documented and justified | 🟡 | ARCHITECTURE §3a "Sessions" documents a 12 h absolute lifetime; no inactivity timeout (D12) |
+| V7.1.1 | 2 | Inactivity and absolute timeouts documented and justified | ✅ | ADR-019 (30 min / 15 min privileged idle; 12 h absolute); `test_settings.py::test_new_features_default_to_safe_values` |
 | V7.1.2 | 2 | Concurrent-session policy documented | 🟢 | ARCHITECTURE §3a: unlimited; password change ends others |
 | V7.2.1 | 1 | Session verification on trusted backend | 🟢 | Server-side DB sessions |
 | V7.2.3 | 1 | Reference tokens are CSPRNG, ≥ 128 bits | 🟢 | Django session keys (32 chars from a 36-char alphabet, `secrets`) |
 | V7.2.4 | 1 | New token on authentication, old terminated | 🟡 | Login: `test_auth_flows.py::test_login_succeeds_and_rotates_session_key`. Rotation on reauthentication not verified |
-| V7.3.1 | 2 | Inactivity timeout | ⛔ | Open decision D12 |
-| V7.3.2 | 2 | Absolute maximum lifetime | ✅ | `SESSION_COOKIE_AGE` 12 h: `test_settings.py::test_authentication_settings_are_secure`; browser-close: `test_auth_flows.py::test_login_session_ends_with_browser` |
+| V7.3.1 | 2 | Inactivity timeout | ✅ | Server-side: `test_sessions.py::test_idle_session_is_ended_on_the_server`, `::test_privileged_sessions_have_a_shorter_idle_window`, `::test_idle_expiry_on_post_performs_no_action` |
+| V7.3.2 | 2 | Absolute maximum lifetime | ✅ | Enforced from sign-in despite activity renewal: `test_sessions.py::test_absolute_lifetime_ends_active_sessions` |
 | V7.4.1 | 1 | Logout invalidates the session | ✅ | `test_auth_flows.py::test_logout_requires_post` |
 | V7.4.2 | 1 | Disabling an account ends its sessions | ✅ | `test_auth_flows.py::test_suspension_ends_existing_sessions`, `test_access_views.py::test_admin_suspension_ends_target_sessions` |
 | V7.4.3 | 2 | Option to end other sessions after credential change | ✅ | Automatic on password change: `test_auth_flows.py::test_password_change_invalidates_other_sessions` |
 | V7.4.4 | 2 | Visible logout on authenticated pages | ✅ | `test_auth_flows.py::test_every_signed_in_page_offers_sign_out` |
-| V7.4.5 | 2 | Admins can end sessions for a user or all users | 🟡 | Only by suspending the user; no "end sessions" action yet |
+| V7.4.5 | 2 | Admins can end sessions for a user or all users | 🟡 | Per user, including untracked sessions: `test_sessions.py::test_admin_ends_all_sessions_of_a_user`. All users at once: only by rotating `DJANGO_SECRET_KEY` (OPERATIONS §10) |
 | V7.5.1 | 2 | Re-authentication before changing auth attributes | ✅ | Email: `test_auth_flows.py::test_email_change_requires_recent_reauthentication`; password change needs current password |
-| V7.5.2 | 2 | Users can view and end their sessions | ⛔ | Not implemented (allauth `usersessions` candidate) |
-| V7.5.3 | 3 | Extra authentication for highly sensitive operations | ✅ | Role and status changes need recent reauthentication: `test_access_views.py::test_admin_role_change_requires_recent_reauthentication` |
+| V7.5.2 | 2 | Users can view and end their sessions | ✅ | `test_sessions.py::test_sign_in_is_tracked_and_listed_without_raw_keys`, `::test_user_ends_one_other_session`, `::test_end_other_sessions_includes_untracked_ones`, `::test_session_actions_need_fresh_mfa_for_mfa_users` |
+| V7.5.3 | 3 | Extra authentication for highly sensitive operations | ✅ | Fresh second factor (≤ 5 min) for privileged actions: `test_mfa.py::test_privileged_actions_need_a_recent_second_factor`, `::test_generating_codes_requires_fresh_mfa` |
 | V7.6.2 | 2 | Sessions only created by explicit user action | 🟢 | `ACCOUNT_LOGIN_ON_EMAIL_CONFIRMATION` and `ACCOUNT_LOGIN_ON_PASSWORD_RESET` are False (`test_settings.py`) |
 | V7.1.3, V7.6.1 | 2 | Federated session coordination | ➖ | No SSO/IdP |
 
@@ -88,7 +126,7 @@ Test paths below are relative to `tests/`.
 | V8.3.1 | 1 | Enforced at a trusted service layer | ✅ | Server-side decorators, policies and services; services re-check (`test_access_roles.py`) |
 | V8.3.2 | 3 | Authorisation changes apply immediately | ✅ | Next request reloads roles and status: `test_auth_flows.py::test_suspension_ends_existing_sessions` |
 | V8.4.1 | 2 | Cross-tenant controls | 🟡 | Pattern defined (ARCHITECTURE §3a); ventures not built yet |
-| V8.4.2 | 3 | Layered security for admin interfaces | 🟡 | Role-gated site, allauth login, reauthentication, audit; no MFA or device posture checks |
+| V8.4.2 | 3 | Layered security for admin interfaces | 🟡 | Role-gated site, allauth login, **mandatory MFA and step-up**, shorter idle timeout, audit; no device posture checks |
 
 ## V16 Security logging and error handling
 

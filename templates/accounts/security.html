@@ -1,0 +1,61 @@
+{% extends "allauth/layouts/manage.html" %}
+{% load ui %}
+{% block head_title %}Security{% endblock %}
+{% block content %}
+<header class="page-head">
+  <p class="eyebrow">Security</p>
+  <h1 class="heading-xl">Protect your account</h1>
+  <p class="lede">Two-step verification keeps your account safe even if someone learns your password.</p>
+</header>
+
+{% if withheld %}
+<div class="notice notice--warning" role="alert">
+  {% icon "alert" %}
+  <div>
+    <p><strong>Your staff tools are locked.</strong></p>
+    {% if not mfa_enrolled %}
+      <p>Your role requires two-step verification. Set up an authenticator app below to unlock them.</p>
+    {% else %}
+      <p>Confirm a code from your authenticator app in this session to unlock them.</p>
+      <p><a class="btn btn--primary" href="{% url 'mfa_reauthenticate' %}?next={% url 'accounts:dashboard' %}">Confirm a code</a></p>
+    {% endif %}
+  </div>
+</div>
+{% endif %}
+
+<div class="tile-grid">
+  <section class="card tile" aria-labelledby="mfa-title">
+    <h2 id="mfa-title" class="tile__title">{% icon "shield" %} Two-step verification</h2>
+    {% if mfa_enrolled %}
+      <p><span class="badge badge--success">{% icon "check" %} On</span> Authenticator app</p>
+      <p class="small muted">{% if session_mfa %}Verified in this session.{% else %}Not yet verified in this session.{% endif %}</p>
+      {% if can_disable_mfa %}
+        <div class="btn-row"><a class="btn" href="{% url 'mfa_deactivate_totp' %}">Turn off</a></div>
+      {% elif privileged %}
+        <p class="small muted">Your role requires two-step verification, so it can't be turned off. If you lose your device, use a recovery code or ask an administrator.</p>
+      {% endif %}
+    {% else %}
+      <p><span class="badge badge--warning">Off</span></p>
+      <p class="small muted">Use an authenticator app such as Google Authenticator, Microsoft Authenticator or 2FAS.</p>
+      <div class="btn-row"><a class="btn btn--primary" href="{% url 'mfa_activate_totp' %}">Set up authenticator app</a></div>
+    {% endif %}
+  </section>
+
+  <section class="card tile" aria-labelledby="codes-title">
+    <h2 id="codes-title" class="tile__title">{% icon "file" %} Recovery codes</h2>
+    {% if mfa_enrolled %}
+      <p>{{ recovery_remaining }} unused code{{ recovery_remaining|pluralize }}.</p>
+      {% if recovery_remaining == 0 %}<p class="small muted">Generate codes now so you can still sign in if you lose your device.</p>{% endif %}
+      <div class="btn-row"><a class="btn" href="{% url 'accounts:recovery_codes' %}">Manage recovery codes</a></div>
+    {% else %}
+      <p class="muted">Available once two-step verification is on.</p>
+    {% endif %}
+  </section>
+
+  <section class="card tile tile--wide" aria-labelledby="sessions-title">
+    <h2 id="sessions-title" class="tile__title">{% icon "users" %} Where you're signed in</h2>
+    <p class="muted">Review your active sessions and sign out of any you don't recognise.</p>
+    <div class="btn-row"><a class="btn" href="{% url 'accounts:sessions' %}">Manage sessions</a></div>
+  </section>
+</div>
+{% endblock %}

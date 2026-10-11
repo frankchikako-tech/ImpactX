@@ -41,6 +41,8 @@ INSTALLED_APPS = [
     "django.contrib.staticfiles",
     "allauth",
     "allauth.account",
+    "allauth.mfa",
+    "allauth.usersessions",
     # ImpactX modules — see docs/ARCHITECTURE.md for boundaries.
     "apps.core",
     "apps.access",
@@ -62,6 +64,9 @@ MIDDLEWARE = [
     "django.contrib.auth.middleware.AuthenticationMiddleware",
     "allauth.account.middleware.AccountMiddleware",
     "django.contrib.messages.middleware.MessageMiddleware",
+    # After sessions, auth, allauth and messages (they use all four).
+    "apps.accounts.middleware.IdleTimeoutMiddleware",
+    "apps.access.middleware.PrivilegedSessionMiddleware",
     "django.middleware.clickjacking.XFrameOptionsMiddleware",
 ]
 
@@ -139,6 +144,7 @@ AUTH_PASSWORD_VALIDATORS = [
     },
     {"NAME": "django.contrib.auth.password_validation.CommonPasswordValidator"},
     {"NAME": "apps.accounts.validators.ContextWordsValidator"},
+    {"NAME": "apps.accounts.breached.BreachedPasswordValidator"},
     # No composition rules (ASVS V6.2.5): Django's NumericPasswordValidator is
     # deliberately not used. Length, common-password and context checks apply.
 ]
@@ -191,6 +197,43 @@ ACCOUNT_RATE_LIMITS = {
 }
 # Only trust X-Forwarded-For hops that our own infrastructure adds (prod setting).
 ALLAUTH_TRUSTED_PROXY_COUNT = 0
+
+# ---------------------------------------------------------- multi-factor (ADR-018)
+# TOTP via allauth; recovery codes are ImpactX's own (hashed, single use), so
+# allauth's seed-derived recovery codes are not enabled. No WebAuthn yet.
+MFA_ADAPTER = "apps.accounts.mfa.MFAAdapter"
+MFA_SUPPORTED_TYPES = ["totp"]
+MFA_FORMS = {
+    "authenticate": "apps.accounts.mfa.AuthenticateForm",
+    "reauthenticate": "apps.accounts.mfa.ReauthenticateForm",
+}
+MFA_TOTP_ISSUER = "ImpactX"
+MFA_TOTP_TOLERANCE = 0  # current 30 s step only; used codes are blocked for that step
+MFA_TRUST_ENABLED = False  # no "trust this browser": every sign-in needs the second factor
+MFA_PASSKEY_LOGIN_ENABLED = False
+# MFA counts as fresh for privileged actions for this long (step-up window).
+MFA_STEP_UP_MAX_AGE = 5 * 60
+RECOVERY_CODE_COUNT = 10
+
+# ---------------------------------------------------------- sessions (ADR-019)
+USERSESSIONS_TRACK_ACTIVITY = False  # sessions are recorded at sign-in, not on every request
+# Server-side idle timeout. Defaults follow NIST SP 800-63B AAL2 (30 min) and a
+# stricter window for privileged roles. 0 disables (not allowed in production).
+SESSION_IDLE_TIMEOUT = env_int("IMPACTX_SESSION_IDLE_TIMEOUT_SECONDS", 30 * 60)
+PRIVILEGED_SESSION_IDLE_TIMEOUT = env_int("IMPACTX_PRIVILEGED_IDLE_TIMEOUT_SECONDS", 15 * 60)
+
+# ----------------------------------------------------- breached passwords (ADR-020)
+# "off" (default) or "hibp" (Have I Been Pwned k-anonymity range API; only the
+# first 5 hex chars of the SHA-1 leave the server). Enabling sends requests to a
+# third party and requires the D11 approval recorded in DECISIONS.md.
+BREACHED_PASSWORD_CHECK = env_str("IMPACTX_BREACHED_PASSWORD_CHECK") or "off"
+BREACHED_PASSWORD_TIMEOUT = 2.0
+BREACHED_PASSWORD_MAX_LOOKUPS_PER_MINUTE = env_int("IMPACTX_BREACHED_PASSWORD_MAX_LOOKUPS", 60)
+
+# --------------------------------------------- security notifications (ADR-021)
+# Emails to users about new-source sign-ins, lockouts and MFA changes. Off unless an
+# approved, configured email provider exists (D4). Events are audited either way.
+SECURITY_NOTIFICATIONS_ENABLED = env_bool("IMPACTX_SECURITY_NOTIFICATIONS_ENABLED", False)
 
 # ----------------------------------------------------------------------- sessions
 SESSION_ENGINE = "django.contrib.sessions.backends.db"

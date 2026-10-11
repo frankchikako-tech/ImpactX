@@ -25,4 +25,8 @@ def user_policy(actor: Any, action: str, target: User) -> bool:
         return not is_self and has_perm(actor, Perm.USERS_SUSPEND)
     if action == "manage_roles":
         return not is_self and has_perm(actor, Perm.ROLES_ASSIGN)
+    if action == "reset_mfa":
+        return not is_self and has_perm(actor, Perm.MFA_RESET)
+    if action == "revoke_sessions":
+        return not is_self and has_perm(actor, Perm.SESSIONS_REVOKE)
     return False

@@ -159,13 +159,34 @@ proxy hops to trust. Per-account limits apply to unknown identifiers too, so the
 nothing. If the store is unreachable, requests fail with 503 rather than skipping the
 check (ADR-015).
 
+### Privileged-account hardening (Phase 2b, ADR-018 to ADR-021)
+
+```
+login → password → [has TOTP?] → allauth MFA stage (TOTP or ImpactX recovery code)
+                                      │ records {"method": "mfa"} in the session
+request → PrivilegedSessionMiddleware sets user._impactx_session_mfa
+        → policy.permissions_of: privileged role perms only if TOTP exists AND session MFA
+        → views: permission_required → (withheld? redirect to Security, audited)
+        → sensitive POSTs: fresh_authentication_required / step-up middleware (MFA ≤ 5 min)
+```
+
+- `apps/accounts/mfa.py`: recovery codes (hashed, atomic single use), MFA forms and
+  adapter. `apps/accounts/sessions.py`: session inventory and revocation.
+  `apps/accounts/middleware.py`: idle timeout and absolute lifetime.
+  `apps/accounts/breached.py`: breached-password validator.
+- `apps/audit/detection.py` and `notifications.py`: suspicious-login signals and
+  throttled user notifications.
+- Middleware order: … Authentication → allauth Account → Messages → IdleTimeout →
+  PrivilegedSession (both need sessions, auth, allauth records and messages;
+  `tests/test_settings.py` pins the order).
+
 ### Sessions
 
 Server-side database sessions. `HttpOnly`, `SameSite=Lax`, `Secure` with the `__Host-`
 prefix in production. Rotated on login. Absolute lifetime 12 h, and the cookie ends when
 the browser closes. Unlimited concurrent sessions per account. A password change ends
 all other sessions, and suspension makes every session unusable on its next request.
-There is no idle timeout yet (D12) and no self-service session list yet (ASVS 7.5.2).
+Idle timeout, session inventory and revocation: see ADR-019.
 
 ## 4. Request and data flow
 

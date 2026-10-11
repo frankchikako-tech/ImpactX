@@ -49,16 +49,20 @@ engineering rules are in [CLAUDE.md](../CLAUDE.md).
   12 or more characters with no composition rules, common-password and context-word
   checks; mandatory email verification; layered rate limits on Redis that fail closed;
   enumeration-safe responses; single-use 1-hour reset links; registration behind
-  `IMPACTX_SIGNUP_ENABLED` (off). **Outstanding:** MFA for staff, reviewer and admin
-  roles (next phase), breached-password check (D11).
+  `IMPACTX_SIGNUP_ENABLED` (off).
+- **MFA (implemented, Phase 2b):** TOTP mandatory for Staff and Administrator,
+  enforced in the permission layer; hashed single-use recovery codes; step-up (code
+  within 5 minutes) for privileged and account-security actions; administrator reset
+  with identity-check reason; break-glass `reset_mfa` command. Breached-password check
+  built but off until D11.
 - **Authorisation (implemented, Phase 2):** server-side and deny by default;
   code-defined roles; `has_perm` and `can()` on every protected request; 404 for objects
   the user may not touch; privilege changes only via audited services with no
   self-modification; reauthentication for privileged actions.
 - **Sessions:** Secure, HttpOnly, SameSite and `__Host-` cookies; rotated on login;
   invalidated on logout, password change and suspension; 12 h absolute lifetime and end
-  with the browser; `Clear-Site-Data` on logout. **Outstanding:** idle timeout (D12),
-  self-service session list.
+  with the browser; `Clear-Site-Data` on logout; server-side idle timeout (30 min, 15 min
+  privileged); users list and end their sessions; administrators end a user's sessions.
 - **Audit (implemented, Phase 2):** append-only `AuditEvent` with no secrets;
   administrator-only reading, itself audited. Tamper-resistant, not tamper-proof
   (ADR-014).
@@ -90,7 +94,8 @@ engineering rules are in [CLAUDE.md](../CLAUDE.md).
 | Off-database log storage (write-once) | Audit tamper-evidence, monitoring | Pending D2 |
 | Security contact and security.txt | Vulnerability reports | Pending D5 |
 | Legal review (NDPA 2023, privacy notice, minors) | Opening registration | Pending D6 |
-| MFA for privileged roles | ASVS 6.3.3 | Next phase (ADR-016) |
+| MFA for privileged roles | ASVS 6.3.3 | Implemented (ADR-018); enrol administrators before launch |
+| TOTP secret encryption key | ASVS 13.3 / data protection | Pending D14 |
 
 ## 5. Secrets management
 

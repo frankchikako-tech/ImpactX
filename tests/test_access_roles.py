@@ -32,6 +32,8 @@ EXPECTED = {
         Perm.ROLES_ASSIGN,
         Perm.AUDIT_VIEW,
         Perm.ADMIN_SITE,
+        Perm.MFA_RESET,
+        Perm.SESSIONS_REVOKE,
     },
 }
 

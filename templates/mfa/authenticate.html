@@ -1,0 +1,26 @@
+{% extends "mfa/base_entrance.html" %}
+{% load allauth %}
+{% block head_title %}Two-step verification{% endblock head_title %}
+{% block content %}
+  <p class="eyebrow">Two-step verification</p>
+  {% element h1 %}Enter your code{% endelement %}
+  {% element p %}
+    Open your authenticator app and enter the 6-digit code for ImpactX. If you no longer
+    have your device, enter one of your recovery codes instead.
+  {% endelement %}
+  {% url 'mfa_authenticate' as action_url %}
+  {% element form form=form method="post" action=action_url %}
+    {% slot body %}
+      {% csrf_token %}
+      {% element fields form=form unlabeled=True %}{% endelement %}
+    {% endslot %}
+    {% slot actions %}
+      {% element button type="submit" tags="prominent,mfa,login" %}Verify{% endelement %}
+      {% element button type="submit" form="logout-from-stage" tags="link,mfa,cancel" %}Cancel{% endelement %}
+    {% endslot %}
+  {% endelement %}
+  <form id="logout-from-stage" method="post" action="{% url 'account_logout' %}" hidden>
+    {% csrf_token %}<input type="hidden" name="next" value="{% url 'account_login' %}">
+  </form>
+  <p class="auth__links small muted">Lost your device and your recovery codes? Contact an ImpactX administrator. They will verify your identity before resetting two-step verification.</p>
+{% endblock content %}

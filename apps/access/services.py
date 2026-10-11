@@ -167,6 +167,11 @@ def suspend_user(
             target.is_active = False
             target.save(update_fields=["is_active"])
             clear_cache(target)
+        # Inactive users are already refused on their next request; deleting the
+        # sessions as well makes the revocation explicit and immediate.
+        from apps.accounts.sessions import end_sessions
+
+        end_sessions(target)
     except _LastAdministratorError:
         raise _deny(actor, target, "last_administrator", request, action="suspend") from None
     record(
@@ -195,6 +200,74 @@ def reactivate_user(actor: Any, target: Any, *, request: HttpRequest | None = No
         target_type="user",
         target_public_id=target.public_id,
     )
+
+
+MIN_RESET_REASON = 10
+
+
+def reset_mfa(actor: Any, target: Any, *, reason: str, request: HttpRequest | None = None) -> None:
+    """Remove a user's authenticator and recovery codes after identity proofing.
+
+    For lost devices without recovery codes. Grants nothing: the target keeps
+    their roles but privileged permissions stay withheld until they enrol again.
+    All of the target's sessions are ended. The actor must hold `mfa.reset`
+    (administrators, in an MFA session) and may not reset themselves.
+    """
+    if not has_perm(actor, Perm.MFA_RESET):
+        raise _deny(actor, target, "missing_permission", request, action="mfa_reset")
+    if actor.pk == target.pk:
+        raise _deny(actor, target, "self_modification", request, action="mfa_reset")
+    if len(reason.strip()) < MIN_RESET_REASON:
+        raise RoleChangeError(
+            "Record how the person's identity was verified (at least 10 characters)."
+        )
+    _reset_mfa_unchecked(target)
+    record(
+        EventType.MFA_RESET,
+        Outcome.SUCCESS,
+        request=request,
+        actor_public_id=actor.public_id,
+        target_type="user",
+        target_public_id=target.public_id,
+        metadata={"reason_given": True, "via": "console"},
+    )
+    from apps.audit.notifications import notify
+
+    notify(target, "mfa_reset", request=request)
+
+
+def _reset_mfa_unchecked(target: Any) -> None:
+    from allauth.mfa.models import Authenticator
+
+    from apps.accounts.mfa import delete_recovery_codes
+    from apps.accounts.sessions import end_sessions
+
+    with transaction.atomic():
+        Authenticator.objects.filter(user_id=target.pk).delete()
+        delete_recovery_codes(target)
+    end_sessions(target)
+    clear_cache(target)
+
+
+def revoke_sessions(actor: Any, target: Any, *, request: HttpRequest | None = None) -> int:
+    """End all of another user's sessions without suspending them (ASVS V7.4.5)."""
+    if not has_perm(actor, Perm.SESSIONS_REVOKE):
+        raise _deny(actor, target, "missing_permission", request, action="revoke_sessions")
+    if actor.pk == target.pk:
+        raise _deny(actor, target, "self_modification", request, action="revoke_sessions")
+    from apps.accounts.sessions import end_sessions
+
+    ended = end_sessions(target)
+    record(
+        EventType.SESSIONS_REVOKED_ALL,
+        Outcome.SUCCESS,
+        request=request,
+        actor_public_id=actor.public_id,
+        target_type="user",
+        target_public_id=target.public_id,
+        metadata={"count": ended, "via": "console"},
+    )
+    return ended
 
 
 def grant_role_by_system(target: Any, role: str, *, reason: str) -> RoleAssignment:

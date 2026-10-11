@@ -1,0 +1,1 @@
+{% load allauth %}{% comment %}Only used for the TOTP QR code. The alt text does not repeat the secret, which is shown in its own field.{% endcomment %}<img class="qr" src="{{ attrs.src }}" alt="QR code to scan with your authenticator app" width="220" height="220">

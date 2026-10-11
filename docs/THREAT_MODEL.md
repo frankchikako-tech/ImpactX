@@ -1,6 +1,6 @@
 # ImpactX threat model
 
-Version 0.2, 2026-10-10 (Phase 2: identity, access control, audit). Method: asset- and boundary-driven, using STRIDE
+Version 0.3, 2026-10-11 (Phase 2b: privileged-account hardening). Method: asset- and boundary-driven, using STRIDE
 prompts per boundary. Review at the start of every phase and whenever a new trust
 boundary appears (file uploads, AI provider, payments, partner integrations).
 
@@ -66,7 +66,12 @@ like this are authorisation bugs, not cryptographic failures.
 | Account recovery abuse | Single-use, 1 h reset links; identical responses; unknown emails not mailed; per-email limit | Implemented (`test_auth_flows.py`, `test_rate_limits.py`) |
 | Unverified or typo-squatted accounts | Mandatory email verification before sign-in and before any permission | Implemented (`test_auth_flows.py`, `test_access_roles.py`) |
 | Open redirect after login | Local-path-only `next` | Implemented (`test_auth_flows.py::test_login_ignores_unsafe_redirects`) |
-| Staff account phishing or takeover | Reauthentication for privileged actions; admin path non-default; **MFA not yet** | Partial; MFA is the next phase (ADR-016) |
+| Staff account takeover with a stolen password | Mandatory TOTP for Staff/Administrator; privileges only in sessions that passed MFA; no "trust this browser" | Implemented (`test_mfa.py`) |
+| Session hijack of a privileged session | 15-min idle timeout; step-up (fresh code ≤ 5 min) before privileged actions; user and admin session revocation | Implemented (`test_sessions.py`, `test_mfa.py`) |
+| MFA bypass via alternate routes (admin, reset, reused session) | Enforcement in `permissions_of`, not per view; reset never signs in | Implemented (`test_mfa.py::test_no_alternate_route_bypasses_mfa`, `::test_password_reset_does_not_bypass_mfa`) |
+| TOTP or recovery-code replay / brute force | Used TOTP codes blocked per step; atomic single-use recovery codes; shared MFA rate limit (8 per 15 min) | Implemented (`test_mfa.py`); cross-connection concurrency is a PostgreSQL CI follow-up |
+| Support-desk social engineering for MFA reset | Reset only by another administrator, with a recorded identity-check reason; grants nothing; ends sessions; notifies the user | Implemented (process: OPERATIONS §9) |
+| Phishing of TOTP codes (real-time relay) | Not prevented by TOTP. WebAuthn/passkeys would be | **Residual**; WebAuthn is a future option |
 
 ### 4.2 Broken authorisation, IDOR, cross-tenant leakage (A2–A4, B8, B9)
 
@@ -167,14 +172,14 @@ user data · no production data in dev or staging. **Status: Planned / Process**
 
 ## 5. Residual risks (accepted for now)
 
-1. **No MFA yet** (ADR-016). Privileged accounts rely on a password plus rate limiting,
-   reauthentication and audit. Do not create administrator accounts in any shared
-   environment until MFA ships.
+1. **TOTP is phishable** by real-time relay, and TOTP secrets are stored unencrypted
+   (D14). MFA is optional for non-privileged roles.
 2. **Audit records are tamper-resistant, not tamper-proof.** A database owner can drop the
    trigger; there is no off-database copy until log shipping is configured (D2).
 3. **Redis outage = authentication outage** (deliberate fail-closed, ADR-015).
-4. No breached-password check (D11), no idle-session timeout (D12), no self-service
-   session list or admin "end sessions without suspending".
+4. The breached-password check is built but off (D11). Security emails are off until a
+   provider is approved (D4/D15). Recovery-code use relies on an internal allauth API
+   (`record_authentication`), pinned by tests.
 5. Timing equality between known and unknown accounts relies on allauth's dummy hash; it
    is not measured by automated tests.
 6. Rate limits are per process when the in-memory cache is used (development and tests
@@ -182,7 +187,9 @@ user data · no production data in dev or staging. **Status: Planned / Process**
 7. The controls have been tested by the team that built them; no independent review or
    penetration test has been performed.
 8. Local development uses SQLite; PostgreSQL behaviour (including the audit trigger) is
-   verified only in CI, which has not yet run (no remote).
+   verified only in CI, which has not yet run (no remote). Concurrent recovery-code
+   consumption across connections is untested, and one earlier test failure remains
+   unexplained (see the ASVS_CHECKLIST verification record).
 9. The CSP allows `data:` images (needed for some SVG patterns). Revisit when uploads exist.
 10. Content-honesty rules (no guaranteed funding) are enforced by tests on the landing page
    only; future pages need equivalent checks.

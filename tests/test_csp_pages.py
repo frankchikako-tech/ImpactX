@@ -75,3 +75,37 @@ def test_signed_in_and_staff_pages_are_csp_compatible(make_user):
         response = client.get(url)
         assert response.status_code == 200, url
         assert_csp_compatible(response.content.decode(), url)
+
+
+def test_phase_2b_pages_are_csp_compatible(make_user):
+    from .conftest import login_password_only
+
+    founder = make_user("founder@example.test")
+    client = Client()
+    login(client, founder.email)
+    for url in (
+        "/account/security/",
+        "/account/sessions/",
+        "/account/2fa/totp/activate/",
+    ):
+        response = client.get(url)
+        assert response.status_code == 200, url
+        assert_csp_compatible(response.content.decode(), url)
+
+    admin = make_user("admin@example.test", roles=(Role.ADMINISTRATOR,))
+    staged = Client()
+    login_password_only(staged, admin.email)
+    page = staged.get("/account/2fa/authenticate/")
+    assert page.status_code == 200
+    assert_csp_compatible(page.content.decode(), "/account/2fa/authenticate/")
+
+    admin_client = Client()
+    login(admin_client, admin.email)
+    for url in (
+        "/account/security/recovery-codes/",
+        "/account/2fa/totp/deactivate/",
+        "/account/2fa/reauthenticate/",  # MFA users only; others go to password reauth
+    ):
+        response = admin_client.get(url)
+        assert response.status_code == 200, url
+        assert_csp_compatible(response.content.decode(), url)

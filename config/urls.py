@@ -7,10 +7,11 @@ from django.urls import include, path
 urlpatterns = [
     path("", include("apps.public.urls")),
     path("health/", include("apps.core.urls")),
-    # allauth (login, logout, signup, password reset/change, email) and our own
-    # signed-in pages share the /account/ prefix; their paths do not overlap.
-    path("account/", include("allauth.urls")),
+    # allauth (login, logout, signup, password reset/change, email, 2fa) and our own
+    # signed-in pages share the /account/ prefix. Ours come first: the only overlap,
+    # /account/sessions/, deliberately shadows allauth's session page (ADR-019).
     path("account/", include("apps.accounts.urls")),
+    path("account/", include("allauth.urls")),
     path("staff/", include("apps.access.urls")),
     path(settings.ADMIN_URL_PATH, admin.site.urls),
 ]

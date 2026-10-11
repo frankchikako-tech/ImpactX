@@ -107,15 +107,16 @@ def test_unknown_identifiers_return_404_not_500(people):
 # --------------------------------------------------------- privileged actions
 
 
-def test_admin_role_change_requires_recent_reauthentication(people):
+def test_admin_without_session_mfa_is_stopped_before_any_change(people):
     client = Client()
-    client.force_login(people["admin"])  # session without a recorded password entry
+    client.force_login(people["admin"])  # session without a second factor
     response = client.post(
         f"/staff/users/{people['victim'].public_id}/roles/grant/", {"role": "mentor"}
     )
     assert response.status_code == 302
-    assert "/account/reauthenticate/" in response["Location"]
+    assert response["Location"] == "/account/security/"
     assert not RoleAssignment.objects.filter(user=people["victim"], role=Role.MENTOR).exists()
+    assert AuditEvent.objects.filter(event_type=EventType.PRIVILEGE_WITHHELD).exists()
 
 
 def test_admin_can_grant_and_revoke_roles_through_console(people):

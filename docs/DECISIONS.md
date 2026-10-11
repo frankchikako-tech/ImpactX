@@ -171,7 +171,7 @@ This is a deliberate availability-for-security trade-off; see OPERATIONS.md §7.
 Per-account limits are short-windowed (8 per 15 minutes) and cleared by a successful
 password reset, which limits deliberate lockout of a victim.
 
-## ADR-016 MFA deferred to the next phase — Accepted (with risk)
+## ADR-016 MFA deferred to the next phase — **Superseded by ADR-018 (Phase 2b)**
 
 **Context.** ASVS 6.3.3 (L2) requires MFA. allauth's MFA module needs extra dependencies
 (`qrcode`; `fido2` for WebAuthn) and UX work, and was outside the Phase 2 brief.
@@ -189,7 +189,106 @@ composition rules (Django's `NumericPasswordValidator` removed, per V6.2.5), a
 common-password list (about 20,000 entries) and a documented context-word list
 (`apps/accounts/validators.py`), with no forced rotation.
 **Deviation.** ASVS strongly recommends 15 characters; we chose 12 to balance mobile
-entry, and will revisit with MFA. Breached-password checking (V6.2.12) is open (D11).
+entry, and will revisit with MFA. Breached-password checking (V6.2.12): see ADR-020.
+
+## ADR-018 Mandatory MFA for privileged roles; ImpactX recovery codes — Accepted (Phase 2b)
+
+**Context.** Staff and administrators need a second factor (ASVS 6.3.3). We read
+allauth 65.19.7's `mfa` source before deciding, and found:
+(1) its recovery codes are re-derived from a seed stored in the database (no-op
+`encrypt()` by default), can be viewed again after issue, and are 8 digits (about 26 bits);
+(2) its reauthentication check accepts the *latest* authentication of any kind, so a
+password re-entry satisfies it for an MFA user;
+(3) `Authenticator.wrap()` imports WebAuthn, and therefore `fido2`, on every code check.
+**Decision.**
+- TOTP through allauth (`MFA_SUPPORTED_TYPES=["totp"]`, tolerance 0, used codes
+  blocked for their 30-second step via the shared cache; no "trust this browser").
+- **Recovery codes are ImpactX's own** (`apps/accounts/mfa.py`): 10 codes of 120 bits
+  (24 Crockford base32 characters), stored only as SHA-256 digests (V6.5.2 permits a fast
+  hash at ≥ 112 bits), shown once with `Cache-Control: no-store`, and consumed by
+  an atomic conditional `UPDATE … WHERE used_at IS NULL`, so concurrent replay fails.
+  They plug into allauth's login and reauthentication through the supported `MFA_FORMS`
+  hook, share allauth's MFA rate limit, and record an `mfa` authentication with
+  `type=recovery_code` through `allauth.account.internal.flows.login.record_authentication`.
+  That is an *internal* allauth API, pinned by tests (`tests/test_mfa.py`); re-check it on
+  every allauth upgrade.
+- **Enforcement lives in the policy layer.** Privileged roles' permissions are granted only
+  when the account has a TOTP authenticator **and** the current session's allauth
+  authentication records include `mfa` (`PrivilegedSessionMiddleware` sets the flag). Every
+  route, service call and the Django admin therefore inherits the rule; there is no
+  per-view opt-in to forget. Denials redirect to Security and are audited
+  (`access.privilege_withheld`).
+- **Step-up:** privileged console actions, recovery-code generation, session revocation
+  and (for MFA users) email change, password change and TOTP removal need an `mfa`
+  record younger than `MFA_STEP_UP_MAX_AGE` (5 minutes). Password re-entry cannot satisfy
+  it; the MFA confirm page no longer offers password as an alternative.
+- Holders of privileged roles cannot remove their authenticator (`MFAAdapter`).
+- **Recovery without self-escalation:** (a) a recovery code; (b) an administrator console
+  reset (`mfa.reset`, never on oneself, with a recorded reason describing the identity
+  check), which removes the authenticator and codes, ends the target's sessions and
+  **grants nothing**; (c) for the last administrator, the `reset_mfa` management command
+  (shell access, reason, confirmation, audited). After any reset the person re-enrols
+  themselves.
+- `django-allauth[mfa]` adds `qrcode` 8.2 and `fido2` 2.2.1 (with `cryptography` 50.0.1),
+  because of point (3). WebAuthn stays disabled.
+**Migration.** No account is silently enrolled. Existing privileged accounts keep their
+roles but lose staff tools until their holder enrols TOTP (self-service, available to
+any verified user) and completes a code in that session. This is not a lockout: sign-in,
+enrolment and recovery remain available. See OPERATIONS.md §9.
+**Consequences.** TOTP secrets are stored unencrypted, which is allauth's default (D14).
+
+## ADR-019 Session inventory, revocation and idle timeout — Accepted (Phase 2b)
+
+**Decision.** allauth's `usersessions` model records sessions at sign-in
+(`USERSESSIONS_TRACK_ACTIVITY=False`, so there is no write per request). ImpactX's own
+page at `/account/sessions/` (shadowing allauth's, which can only end *all* other
+sessions and has no step-up) lists sessions with an opaque HMAC handle (never the
+session key) and coarse device labels. It ends one session or all others; both require
+fresh authentication. "End all" also deletes sessions that predate tracking, found by
+scanning the database session table, so the claim "all sessions" is enforceable for
+the DB session backend we use. Administrators can end a user's sessions without
+suspending them (`sessions.revoke`).
+**Idle timeout** (server-side middleware): 30 min by default and 15 min for privileged
+roles (NIST SP 800-63B AAL2 guidance), configurable; production refuses 0 or a
+privileged value above the general one. The last-activity time is written at most once a
+minute. Because activity renews the database expiry, the same middleware enforces the
+**absolute** 12-hour lifetime from sign-in. A request after expiry performs no action and
+goes to sign-in (GET keeps `next`).
+**Revocation policy.** Password change: other sessions end (session auth hash). Password
+reset: all sessions end (hash changes). Suspension: sessions deleted, and the account is
+refused anyway. Administrator MFA reset or session revocation: all target sessions
+deleted. User "sign out others": all except the current one.
+**Trade-off.** Long form entry beyond the idle window loses the unsubmitted form.
+
+## ADR-020 Breached-password validator, off by default — Accepted (Phase 2b)
+
+**Decision.** `BreachedPasswordValidator` in `AUTH_PASSWORD_VALIDATORS` (so sign-up,
+change, reset and `bootstrap_administrator` apply it identically), with backends `off`
+(default) and `hibp`. HIBP Pwned Passwords range API: only the first 5 hex characters of
+the SHA-1 leave the server, `Add-Padding` hides the result size, 2-second timeout, and a
+global cap on outbound lookups (60 per minute, configurable). **Fail open:** if the service
+is unavailable, slow or capped, the check is skipped and audited; length, common-word and
+context checks still apply. Nothing about the password is logged.
+**Why off by default.** It sends requests to a third party (Cloudflare-hosted HIBP),
+which the Phase 2b brief forbids introducing, and which is decision D11. **Privacy:** the
+prefix reveals almost nothing on its own (each prefix matches hundreds of hashes); the
+service still sees the server's IP and the timing of password changes.
+**Alternative (not built).** A locally hosted corpus of breached SHA-1 hashes (several GB,
+regular refresh) avoids the third party at the cost of storage and maintenance.
+
+## ADR-021 Suspicious-login detection and security notifications — Accepted (Phase 2b)
+
+**Decision.** Detection reads only our audit trail: a sign-in from a network (IPv4 /24,
+IPv6 /48) unseen for this account in 90 days, when prior history exists; 5 failed sign-ins
+against one identifier in 15 minutes; 3 second-factor failures in 15 minutes. Each fires
+**once per threshold crossing**, never per attempt. These are prompts for the account
+holder and administrators, never automatic access decisions; an IP network is not a
+person or a place. Client IPs follow `ALLAUTH_TRUSTED_PROXY_COUNT`.
+**Notifications** go only to the verified primary address, only when
+`IMPACTX_SECURITY_NOTIFICATIONS_ENABLED=true` (an approved provider exists, D4), at most
+once per kind per window (1 h for new networks and MFA failures, 6 h for failed sign-ins;
+recovery-code use and MFA reset always). Messages contain no IP addresses, codes, keys or
+secrets. Sent, skipped and failed outcomes are all audited. Production default: off.
 
 ---
 
@@ -207,6 +306,9 @@ entry, and will revisit with MFA. Breached-password checking (V6.2.12) is open (
 | D8 | Funding programme terms (source of funds, regulation, who decides) | Fund stage copy and workflows | Copy states funding is not currently offered |
 | D9 | AI provider and data-processing terms | Phase 6 | Disabled |
 | D10 | ~~Initial Git commit~~ / remote | Commit `029dfad` done locally; remote not yet chosen | No remote configured |
-| D11 | Breached-password checking (ASVS 6.2.12): external k-anonymity range API vs. locally hosted breach corpus | Outbound call to a third party vs. a large local dataset | Not implemented |
-| D12 | Session inactivity timeout (ASVS 7.3.1) for founders vs. staff | Usability on shared or mobile devices vs. risk | Absolute 12 h and ends with the browser; no idle timeout |
-| D13 | Number of trusted reverse proxies on the chosen platform (`ALLAUTH_TRUSTED_PROXY_COUNT`) | A wrong value lets clients spoof IPs and evade rate limits | 0 (trust none) |
+| D11 | Enable the breached-password check: approve HIBP range API (third party) or fund a local corpus | ASVS 6.2.12 | Built, **off** (`IMPACTX_BREACHED_PASSWORD_CHECK=off`), ADR-020 |
+| D12 | ~~Session inactivity timeout~~ | Implemented with defaults 30 min / 15 min privileged (ADR-019); confirm or adjust | Configurable via env |
+| D13 | Number of trusted reverse proxies on the chosen platform (`ALLAUTH_TRUSTED_PROXY_COUNT`) | A wrong value lets clients spoof IPs, evade rate limits and skew detection | 0 (trust none) |
+| D14 | Encrypt TOTP secrets at rest (allauth `MFAAdapter.encrypt`) with a dedicated key: key storage, rotation and backup | A database leak currently exposes TOTP seeds | Stored unencrypted (allauth default) |
+| D15 | Enable security notification emails once D4 is resolved | Users learn of suspicious activity | Off in production; events audited |
+| D16 | Reviewer role and MFA: require MFA for reviewers when review features ship (Phase 4) | Reviewers will see private evidence | Reviewer has no privileges yet |

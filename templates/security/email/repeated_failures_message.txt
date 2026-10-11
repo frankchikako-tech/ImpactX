@@ -1,0 +1,8 @@
+{% autoescape off %}Hello,
+
+There were several unsuccessful attempts to sign in to your ImpactX account (around {{ occurred_at|date:'j M Y, H:i' }}, Lagos time). Your account is protected by rate limits. If you've forgotten your password, you can reset it from the sign-in page.
+
+If this was you, you don't need to do anything. If it wasn't, change your password, review your sessions under Account > Sessions, and contact the ImpactX team.
+
+This is an automated security message. ImpactX will never ask for your password, verification codes or recovery codes.
+{% endautoescape %}

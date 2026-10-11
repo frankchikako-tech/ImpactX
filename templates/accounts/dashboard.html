@@ -8,6 +8,16 @@
   <p class="lede">Your venture workspace will appear here once the next part of ImpactX is ready.</p>
 </header>
 
+{% if privileges_withheld %}
+<div class="notice notice--warning" role="alert">
+  {% icon "alert" %}
+  <div>
+    <p><strong>Your staff tools are locked until two-step verification is complete.</strong></p>
+    <p><a href="{% url 'accounts:security' %}">Go to security settings</a></p>
+  </div>
+</div>
+{% endif %}
+
 <div class="tile-grid">
   <section class="card tile" aria-labelledby="tile-account">
     <h2 id="tile-account" class="tile__title">{% icon "shield" %} Account security</h2>

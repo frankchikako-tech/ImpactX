@@ -15,3 +15,6 @@ SECRET_KEY = env_str("DJANGO_SECRET_KEY") or "django-insecure-development-only-k
 ALLOWED_HOSTS = env_list("DJANGO_ALLOWED_HOSTS", ["localhost", "127.0.0.1", "[::1]"])
 
 MAILERS = {"default": {"BACKEND": "django.core.mail.backends.console.EmailBackend"}}
+
+# Local email goes to the console, so security notifications can be exercised.
+SECURITY_NOTIFICATIONS_ENABLED = True

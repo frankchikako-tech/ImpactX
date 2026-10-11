@@ -9,6 +9,13 @@ Two layers, always both:
 
 Authentication (who you are) is separate: an inactive or unverified account has
 no permissions regardless of roles.
+
+Privileged roles (staff, administrator) additionally require MFA (ADR-018): their
+permissions are granted only when the account has an active authenticator AND the
+current session completed a second factor. The session flag is set from allauth's
+authentication records by apps.access.middleware.PrivilegedSessionMiddleware;
+code running outside a request (CLI, background jobs) never gets privileged
+permissions from roles.
 """
 
 from __future__ import annotations
@@ -18,9 +25,11 @@ from typing import Any, Protocol
 
 from allauth.account.models import EmailAddress
 
-from .roles import BASELINE_PERMISSIONS, ROLE_PERMISSIONS
+from .roles import BASELINE_PERMISSIONS, PRIVILEGED_ROLES, ROLE_PERMISSIONS
 
 _CACHE_ATTR = "_impactx_access_cache"
+# Set per request by PrivilegedSessionMiddleware: did this session pass MFA?
+SESSION_MFA_ATTR = "_impactx_session_mfa"
 
 
 class _UserLike(Protocol):
@@ -65,13 +74,46 @@ def roles_of(user: Any) -> frozenset[str]:
     return roles
 
 
+def holds_privileged_role(user: Any) -> bool:
+    return bool(roles_of(user) & PRIVILEGED_ROLES)
+
+
+def has_active_authenticator(user: Any) -> bool:
+    cache = _cache(user)
+    if "has_totp" not in cache:
+        from allauth.mfa.models import Authenticator
+
+        cache["has_totp"] = Authenticator.objects.filter(
+            user_id=user.pk, type=Authenticator.Type.TOTP
+        ).exists()
+    return bool(cache["has_totp"])
+
+
+def mfa_satisfied(user: Any) -> bool:
+    """Account has an authenticator and this session completed a second factor."""
+    return bool(getattr(user, SESSION_MFA_ATTR, False)) and has_active_authenticator(user)
+
+
+def privileges_withheld(user: Any) -> bool:
+    """True when the user holds a privileged role but MFA is incomplete."""
+    if not getattr(user, "is_authenticated", False) or not user.is_active:
+        return False
+    return holds_privileged_role(user) and not mfa_satisfied(user)
+
+
 def permissions_of(user: Any) -> frozenset[str]:
     if not getattr(user, "is_authenticated", False) or not user.is_active:
         return frozenset()
     if not is_verified(user):
         return frozenset()
     perms: set[str] = set(BASELINE_PERMISSIONS)
+    privileged_ok: bool | None = None
     for role in roles_of(user):
+        if role in PRIVILEGED_ROLES:
+            if privileged_ok is None:
+                privileged_ok = mfa_satisfied(user)
+            if not privileged_ok:
+                continue  # withheld until MFA is enrolled and used in this session
         perms |= ROLE_PERMISSIONS.get(role, frozenset())
     return frozenset(perms)
 

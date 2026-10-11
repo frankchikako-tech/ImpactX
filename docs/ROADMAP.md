@@ -27,15 +27,18 @@ Carried forward: MFA (ADR-016), `VentureMembership` (with ventures), data export
 account deletion, secret scanning in CI, idle timeout (D12), session list, breached
 passwords (D11).
 
-## Phase 2b — Privileged-account hardening (next)
+## Phase 2b — Privileged-account hardening ✅ (2026-10-11)
 
-- **MFA** with allauth's `mfa` module: TOTP and recovery codes, WebAuthn as an option.
-  Mandatory for Administrator and Staff (and Reviewer once it exists), enforced at login
-  and before privileged actions.
-- Self-service session list and sign-out of other sessions (ASVS 7.5.2); an admin
-  action to end a user's sessions without suspending them (7.4.5).
-- Idle timeout per D12.
-- Secret scanning in CI; first run of CI on PostgreSQL once a remote exists.
+Done: mandatory TOTP for Staff and Administrator (enforced in the permission layer),
+hashed single-use recovery codes, step-up for sensitive actions, administrator and CLI
+MFA resets, session list with per-session and "all others" sign-out, administrator
+session revocation, server-side idle timeout (30/15 min) plus absolute lifetime,
+breached-password validator (built, **off** until D11), suspicious-login detection and
+throttled notifications (emails off until D4).
+
+Carried forward: secret scanning in CI; first CI run on PostgreSQL plus a
+cross-connection recovery-code concurrency test (OPERATIONS §12); TOTP secret encryption
+(D14); WebAuthn/passkeys (phishing-resistant MFA); MFA for reviewers with Phase 4 (D16).
 
 ## Phase 3 — Venture workspace and evidence
 

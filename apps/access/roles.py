@@ -29,6 +29,8 @@ class Perm(models.TextChoices):
     USERS_SUSPEND = "users.suspend", "Suspend and reactivate accounts"
     ROLES_ASSIGN = "roles.assign", "Grant and revoke roles"
     AUDIT_VIEW = "audit.view", "View the security audit log"
+    MFA_RESET = "mfa.reset", "Reset another user's two-factor authentication"
+    SESSIONS_REVOKE = "sessions.revoke", "End another user's sessions"
     ADMIN_SITE = "admin.site", "Use the Django administration site"
 
 
@@ -54,10 +56,13 @@ ROLE_PERMISSIONS: dict[str, frozenset[str]] = {
             Perm.ROLES_ASSIGN,
             Perm.AUDIT_VIEW,
             Perm.ADMIN_SITE,
+            Perm.MFA_RESET,
+            Perm.SESSIONS_REVOKE,
         }
     ),
 }
 
 # Roles whose holders can reach staff tooling. Granting these requires an
-# administrator and is always audited.
+# administrator and is always audited. Their permissions are only effective in a
+# session that completed MFA (apps.access.policy.permissions_of).
 PRIVILEGED_ROLES: frozenset[str] = frozenset({Role.STAFF, Role.ADMINISTRATOR})

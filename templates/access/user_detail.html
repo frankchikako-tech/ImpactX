@@ -56,7 +56,24 @@
       <div><dt>Public ID</dt><dd class="mono">{{ target.public_id }}</dd></div>
       <div><dt>Joined</dt><dd>{{ target.date_joined|date:"j M Y" }}</dd></div>
       <div><dt>Last sign-in</dt><dd>{{ target.last_login|date:"j M Y, H:i"|default:"—" }}</dd></div>
+      <div><dt>Two-step verification</dt><dd>{% if target_has_mfa %}<span class="badge badge--success">On</span>{% else %}<span class="badge badge--neutral">Off</span>{% endif %}</dd></div>
     </dl>
+    {% if can_revoke_sessions %}
+      <form method="post" action="{% url 'access:revoke_sessions' public_id=target.public_id %}">
+        {% csrf_token %}<button class="btn" type="submit">End all of their sessions</button>
+      </form>
+    {% endif %}
+    {% if can_reset_mfa and target_has_mfa %}
+      <form method="post" action="{% url 'access:reset_mfa' public_id=target.public_id %}" class="form">
+        {% csrf_token %}
+        <div class="field">
+          <label for="mfa-reason" class="field__label">How did you verify their identity?</label>
+          <input id="mfa-reason" name="reason" minlength="10" maxlength="200" required class="input" aria-describedby="mfa-reason-help">
+          <p class="field__help" id="mfa-reason-help">Required. Resetting removes their authenticator and recovery codes and ends their sessions. It grants nothing.</p>
+        </div>
+        <div class="form__actions"><button class="btn btn--danger" type="submit">Reset two-step verification</button></div>
+      </form>
+    {% endif %}
     {% if can_change_status %}
       {% if target.is_active %}
       <form method="post" action="{% url 'access:suspend' public_id=target.public_id %}" class="form">

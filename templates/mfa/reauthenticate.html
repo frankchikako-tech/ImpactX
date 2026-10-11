@@ -1,0 +1,23 @@
+{% extends "account/base_entrance.html" %}
+{% load allauth %}
+{% comment %}Overrides allauth's template to remove the password "alternative": a
+password cannot satisfy MFA step-up (apps.access.middleware.has_recent_mfa).{% endcomment %}
+{% block head_title %}Confirm it's you{% endblock head_title %}
+{% block content %}
+  <p class="eyebrow">Security check</p>
+  {% element h1 %}Confirm it's you{% endelement %}
+  {% element p %}
+    Enter a code from your authenticator app (or a recovery code) to continue.
+  {% endelement %}
+  {% url 'mfa_reauthenticate' as action_url %}
+  {% element form form=form method="post" action=action_url %}
+    {% slot body %}
+      {% csrf_token %}
+      {% element fields form=form unlabeled=True %}{% endelement %}
+      {{ redirect_field }}
+    {% endslot %}
+    {% slot actions %}
+      {% element button type="submit" tags="prominent,mfa" %}Confirm{% endelement %}
+    {% endslot %}
+  {% endelement %}
+{% endblock content %}

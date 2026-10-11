@@ -50,6 +50,10 @@ through service functions, not by reaching into each other's models.
 - Security-relevant events: `apps.audit.services.record(...)`, with no secrets, raw
   emails or form bodies in metadata.
 - allauth rate limits: at most one rate per source (`ip`/`key`/`user`) per action.
+- Privileged permissions require MFA in the session (`apps.access.policy`). Never add a
+  bypass, a "trust this browser" option, or a per-view exemption.
+- Sensitive POST views: `@fresh_authentication_required(next_url)` (MFA ≤ 5 min for MFA
+  users). Never show or log TOTP secrets, one-time codes, recovery codes or session keys.
 
 ## Non-negotiable security rules
 

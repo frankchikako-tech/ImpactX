@@ -110,3 +110,57 @@ class SharedStoreUnavailableMiddleware:
             metadata={"path": request.path[:200]},
         )
         return service_unavailable(request)
+
+
+# allauth endpoints whose POST needs to send email. Refused up front, for every
+# input, when email is disabled, so the response cannot reveal whether an account
+# exists (a send attempted only for real accounts would be an oracle).
+EMAIL_DEPENDENT_URL_NAMES = frozenset({"account_reset_password", "account_email", "account_signup"})
+
+
+class EmailAvailabilityMiddleware:
+    """Fail clearly, not silently, when IMPACTX_EMAIL_DISABLED is set (ADR-023)."""
+
+    def __init__(self, get_response: Handler) -> None:
+        self.get_response = get_response
+
+    def __call__(self, request: HttpRequest) -> HttpResponse:
+        return self.get_response(request)
+
+    def process_view(
+        self, request: HttpRequest, view_func: object, view_args: object, view_kwargs: object
+    ) -> HttpResponse | None:
+        if not getattr(settings, "EMAIL_DISABLED", False) or request.method != "POST":
+            return None
+        match = getattr(request, "resolver_match", None)
+        if match is None or match.url_name not in EMAIL_DEPENDENT_URL_NAMES:
+            return None
+        return _email_unavailable(request, match.url_name or "")
+
+    def process_exception(self, request: HttpRequest, exception: Exception) -> HttpResponse | None:
+        from .mail import EmailDeliveryDisabledError
+
+        if not isinstance(exception, EmailDeliveryDisabledError):
+            return None
+        return _email_unavailable(request, "send_attempt")
+
+
+def _email_unavailable(request: HttpRequest, action: str) -> HttpResponse:
+    import logging
+
+    from apps.audit.models import EventType, Outcome
+    from apps.audit.services import record
+
+    from .views import email_unavailable
+
+    logging.getLogger("impactx.security").error(
+        "Email-dependent action refused: email delivery is disabled",
+        extra={"action": action[:60]},
+    )
+    record(
+        EventType.EMAIL_UNAVAILABLE,
+        Outcome.FAILURE,
+        request=request,
+        metadata={"action": action[:60]},
+    )
+    return email_unavailable(request)

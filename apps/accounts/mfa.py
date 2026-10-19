@@ -31,6 +31,7 @@ from django.utils import timezone
 from apps.audit.models import EventType, Outcome
 from apps.audit.services import record
 
+from . import secret_box
 from .models import RecoveryCode, User
 
 # Crockford base32: no I, L, O or U, so codes are easy to read and type.
@@ -126,6 +127,11 @@ class _RecoveryCodeMixin:
             except ValidationError:  # wrong code or rate-limited: both count as failures
                 _record_mfa_failure(self.user, kind="totp")
                 raise
+            except secret_box.SecretUnavailableError:
+                # Fail closed: an unreadable secret never authenticates. Operators
+                # are alerted; the user sees the generic "incorrect code" error.
+                _record_secret_unavailable(self.user)
+                raise get_adapter().validation_error("incorrect_code") from None
         clear_rate_limit = check_rate_limit(self.user)
         if consume_recovery_code(self.user, code):
             clear_rate_limit()
@@ -164,6 +170,21 @@ class ReauthenticateForm(_RecoveryCodeMixin, AllauthReauthenticateForm):  # type
     reauthentication = True
 
 
+def _record_secret_unavailable(user: User) -> None:
+    import logging
+
+    logging.getLogger("impactx.security").error(
+        "Authenticator secret could not be decrypted (missing key or unmigrated row)"
+    )
+    record(
+        EventType.MFA_SECRET_UNAVAILABLE,
+        Outcome.FAILURE,
+        request=context.request,
+        target_type="user",
+        target_public_id=user.public_id,
+    )
+
+
 def _record_mfa_failure(user: User, *, kind: str) -> None:
     request = context.request
     record(
@@ -183,6 +204,14 @@ def _record_mfa_failure(user: User, *, kind: str) -> None:
 
 
 class MFAAdapter(DefaultMFAAdapter):  # type: ignore[misc]
+    def encrypt(self, text: str) -> str:
+        """allauth stores TOTP secrets via this hook (verified in allauth 65.19.7:
+        TOTP.activate -> encrypt, TOTP.validate_code -> decrypt). ADR-022."""
+        return secret_box.encrypt(text)
+
+    def decrypt(self, encrypted_text: str) -> str:
+        return secret_box.decrypt(encrypted_text)
+
     def can_delete_authenticator(self, authenticator: Authenticator) -> bool:
         """Holders of privileged roles may not remove their second factor. Lost
         devices are handled by recovery codes or an administrator reset."""

@@ -7,11 +7,18 @@ import sys
 from pathlib import Path
 
 import pytest
+from cryptography.fernet import Fernet
 from django.conf import settings
 from django.core.checks import run_checks
 from django.test import override_settings
 
+from config.settings.env import NON_PRODUCTION_MFA_KEY
+
 ROOT = Path(__file__).resolve().parent.parent
+
+# Generated per test run: no encryption key is ever committed.
+TEST_MFA_KEY = Fernet.generate_key().decode()
+OLD_MFA_KEY = Fernet.generate_key().decode()
 
 VALID_ENV = {
     "DJANGO_SECRET_KEY": "synthetic-test-key-" + "abcdefghijklmnopqrstuvwxyz0123456789",
@@ -19,6 +26,9 @@ VALID_ENV = {
     "DATABASE_URL": "postgres://user:pass@db.example.test:5432/impactx",
     "REDIS_URL": "rediss://cache.example.test:6380/0",
     "DJANGO_ADMIN_URL_PATH": "staff-console-synthetic",
+    "IMPACTX_MFA_ENCRYPTION_KEYS": TEST_MFA_KEY,
+    "EMAIL_HOST": "smtp.example.test",
+    "DEFAULT_FROM_EMAIL": "ImpactX Team <no-reply@impactx.example.test>",
 }
 
 PROBE = (
@@ -33,7 +43,9 @@ def load_production(**overrides):
     env = {
         k: v
         for k, v in os.environ.items()
-        if not k.startswith(("DJANGO_", "DATABASE_", "REDIS_", "IMPACTX_", "ALLAUTH_"))
+        if not k.startswith(
+            ("DJANGO_", "DATABASE_", "REDIS_", "IMPACTX_", "ALLAUTH_", "EMAIL_", "DEFAULT_FROM_")
+        )
     }
     env.update(VALID_ENV)
     for key, value in overrides.items():
@@ -82,6 +94,27 @@ def test_valid_production_config_loads_with_secure_defaults():
         ({"IMPACTX_SESSION_IDLE_TIMEOUT_SECONDS": "0"}, "Idle timeouts"),
         ({"IMPACTX_PRIVILEGED_IDLE_TIMEOUT_SECONDS": "7200"}, "privileged idle timeout"),
         ({"IMPACTX_BREACHED_PASSWORD_CHECK": "sometimes"}, "IMPACTX_BREACHED_PASSWORD_CHECK"),
+        # Phase 2c: authenticator-secret encryption keys
+        ({"IMPACTX_MFA_ENCRYPTION_KEYS": None}, "at least one key"),
+        ({"IMPACTX_MFA_ENCRYPTION_KEYS": "not-a-fernet-key"}, "not a valid Fernet key"),
+        ({"IMPACTX_MFA_ENCRYPTION_KEYS": NON_PRODUCTION_MFA_KEY}, "non-production MFA"),
+        ({"ALLAUTH_TRUSTED_PROXY_COUNT": "5"}, "between 0 and 3"),
+        ({"ALLAUTH_TRUSTED_PROXY_COUNT": "-1"}, "between 0 and 3"),
+        # Phase 2c: email must be explicit
+        ({"EMAIL_HOST": None}, "EMAIL_HOST"),
+        ({"EMAIL_HOST": "localhost"}, "not localhost"),
+        ({"DEFAULT_FROM_EMAIL": None}, "DEFAULT_FROM_EMAIL"),
+        ({"DEFAULT_FROM_EMAIL": "not an address"}, "valid sender"),
+        ({"DEFAULT_FROM_EMAIL": "no-reply@localhost"}, "local domain"),
+        ({"EMAIL_HOST_USER": "relay-user"}, "both EMAIL_HOST_USER"),
+        (
+            {"IMPACTX_EMAIL_DISABLED": "true", "IMPACTX_SIGNUP_ENABLED": "true"},
+            "forbids signup",
+        ),
+        (
+            {"IMPACTX_EMAIL_DISABLED": "true", "IMPACTX_SECURITY_NOTIFICATIONS_ENABLED": "true"},
+            "forbids IMPACTX_SECURITY_NOTIFICATIONS_ENABLED",
+        ),
     ],
 )
 def test_production_refuses_unsafe_configuration(overrides, message):
@@ -213,3 +246,77 @@ def test_middleware_order_supports_idle_timeout_and_mfa_flag():
         assert order.index(dependency) < order.index(
             "apps.access.middleware.PrivilegedSessionMiddleware"
         )
+
+
+# ------------------------------------------------- Phase 2c: keys and email
+
+
+def test_multiple_keys_are_accepted_for_rotation():
+    result = load_production(IMPACTX_MFA_ENCRYPTION_KEYS=f"{TEST_MFA_KEY},{OLD_MFA_KEY}")
+    assert result.returncode == 0, result.stderr
+
+
+def test_explicit_email_disabled_mode_loads_without_email_settings():
+    result = load_production(
+        IMPACTX_EMAIL_DISABLED="true", EMAIL_HOST=None, DEFAULT_FROM_EMAIL=None
+    )
+    assert result.returncode == 0, result.stderr
+
+
+EMAIL_PROBE = (
+    "import json, config.settings.production as s;"
+    "print(json.dumps({'backend': s.MAILERS['default']['BACKEND'],"
+    "'disabled': s.EMAIL_DISABLED, 'signup': s.SIGNUP_ENABLED,"
+    "'notify': s.SECURITY_NOTIFICATIONS_ENABLED}))"
+)
+
+
+def _probe(script: str, **overrides: str | None) -> dict[str, object]:
+    env = {
+        k: v
+        for k, v in os.environ.items()
+        if not k.startswith(
+            ("DJANGO_", "DATABASE_", "REDIS_", "IMPACTX_", "ALLAUTH_", "EMAIL_", "DEFAULT_FROM_")
+        )
+    }
+    env.update(VALID_ENV)
+    for key, value in overrides.items():
+        if value is None:
+            env.pop(key, None)
+        else:
+            env[key] = value
+    result = subprocess.run(  # noqa: S603 - fixed interpreter and arguments
+        [sys.executable, "-c", script],
+        cwd=ROOT,
+        env=env,
+        capture_output=True,
+        text=True,
+        check=False,
+    )
+    assert result.returncode == 0, result.stderr
+    loaded: dict[str, object] = json.loads(result.stdout)
+    return loaded
+
+
+def test_email_disabled_mode_wires_the_refusing_backend_and_keeps_signup_closed():
+    values = _probe(
+        EMAIL_PROBE, IMPACTX_EMAIL_DISABLED="true", EMAIL_HOST=None, DEFAULT_FROM_EMAIL=None
+    )
+    assert values == {
+        "backend": "apps.core.mail.DisabledEmailBackend",
+        "disabled": True,
+        "signup": False,
+        "notify": False,
+    }
+
+
+def test_configured_email_mode_uses_smtp():
+    values = _probe(EMAIL_PROBE)
+    assert values["backend"] == "django.core.mail.backends.smtp.EmailBackend"
+    assert values["disabled"] is False
+
+
+def test_key_values_never_appear_in_configuration_errors():
+    result = load_production(IMPACTX_MFA_ENCRYPTION_KEYS="sensitive-looking-value-123")
+    assert result.returncode != 0
+    assert "sensitive-looking-value-123" not in result.stderr

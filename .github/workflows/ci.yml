@@ -51,6 +51,8 @@ jobs:
           --health-interval 5s --health-timeout 5s --health-retries 10
     env:
       DATABASE_URL: postgres://impactx:ci-only-password@localhost:5432/impactx
+      # Abort (not skip) if the suite is not actually running on PostgreSQL.
+      IMPACTX_REQUIRE_POSTGRES: "1"
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
         with:
@@ -64,7 +66,8 @@ jobs:
         run: uv run python manage.py makemigrations --check --dry-run
         env:
           DJANGO_SETTINGS_MODULE: config.settings.test
-      - run: uv run pytest
+      # -rs lists every skipped test in the log: on this job there should be none.
+      - run: uv run pytest -rs
 
   security:
     name: Dependency audit & deploy checks
@@ -83,6 +86,10 @@ jobs:
         run: |
           uv export --locked --all-extras --no-dev --format requirements-txt > requirements-audit.txt
           uv run pip-audit --strict --requirement requirements-audit.txt --disable-pip
+      - name: Audit development dependencies (test, lint and type-check tooling)
+        run: |
+          uv export --locked --all-extras --all-groups --format requirements-txt > requirements-audit-dev.txt
+          uv run pip-audit --strict --requirement requirements-audit-dev.txt --disable-pip
       - name: Django deployment checklist with production settings (placeholder values)
         env:
           DJANGO_SETTINGS_MODULE: config.settings.production
@@ -91,6 +98,10 @@ jobs:
           DATABASE_URL: postgres://placeholder:placeholder@localhost:5432/placeholder
           REDIS_URL: rediss://localhost:6380/0
           DJANGO_ADMIN_URL_PATH: ci-admin-placeholder
+          EMAIL_HOST: smtp.example.test
+          DEFAULT_FROM_EMAIL: ImpactX CI <no-reply@impactx.example.test>
         run: |
+          # Throwaway key generated per run: no encryption key is stored in the repo.
+          export IMPACTX_MFA_ENCRYPTION_KEYS="$(uv run python -c 'from cryptography.fernet import Fernet; print(Fernet.generate_key().decode())')"
           uv run python manage.py check --deploy --fail-level WARNING
           uv run python manage.py collectstatic --noinput

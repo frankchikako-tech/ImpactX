@@ -1,0 +1,7 @@
+{% extends "errors/_state.html" %}
+{% load ui %}
+{% block title %}Email unavailable · ImpactX{% endblock %}
+{% block icon_variant %} state__icon--danger{% endblock %}
+{% block state_icon %}{% icon "alert" %}{% endblock %}
+{% block state_title %}This needs email, which is switched off{% endblock %}
+{% block state_body %}ImpactX can't send email right now, so actions that depend on it (such as password reset or changing your email address) are paused. Please contact the ImpactX team and quote the reference below.{% endblock %}

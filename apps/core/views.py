@@ -82,3 +82,9 @@ def service_unavailable(request: HttpRequest) -> HttpResponse:
     response = _error(request, "errors/503.html", 503)
     response["Retry-After"] = "30"
     return response
+
+
+def email_unavailable(request: HttpRequest) -> HttpResponse:
+    response = _error(request, "errors/503_email.html", 503)
+    response["Retry-After"] = "3600"
+    return response

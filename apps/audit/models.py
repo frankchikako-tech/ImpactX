@@ -78,6 +78,14 @@ class EventType(models.TextChoices):
     NOTIFICATION_SENT = "notify.sent", "Security notification sent"
     NOTIFICATION_SKIPPED = "notify.skipped", "Security notification not sent"
     NOTIFICATION_FAILED = "notify.failed", "Security notification failed"
+    # Phase 2c
+    EMAIL_UNAVAILABLE = (
+        "system.email_unavailable",
+        "Email-dependent action refused (email disabled)",
+    )
+    MFA_SECRET_UNAVAILABLE = "mfa.secret_unavailable", "Authenticator secret could not be decrypted"
+    MFA_SECRETS_MAINTAINED = "mfa.secrets_maintained", "Authenticator secrets encrypted or re-keyed"
+    SESSIONS_PURGED = "session.purged", "Expired and dead sessions purged"
 
 
 class Outcome(models.TextChoices):

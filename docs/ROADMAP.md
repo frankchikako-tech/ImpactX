@@ -40,6 +40,13 @@ Carried forward: secret scanning in CI; first CI run on PostgreSQL plus a
 cross-connection recovery-code concurrency test (OPERATIONS §12); TOTP secret encryption
 (D14); WebAuthn/passkeys (phishing-resistant MFA); MFA for reviewers with Phase 4 (D16).
 
+## Phase 2c — Verification and hardening closure (2026-10-16, uncommitted)
+
+Built: TOTP secret encryption with rotation (ADR-022); fail-closed production email or
+explicit disabled mode (ADR-023); proxy-consistency deploy checks (ADR-024); the
+`purge_sessions` command; PostgreSQL-only concurrency tests for recovery codes.
+**Not yet verified:** the PostgreSQL tests (they need a CI run); the purge schedule (D17).
+
 ## Phase 3 — Venture workspace and evidence
 
 Ventures (track, stage, team) · problem statements · customer interview log ·

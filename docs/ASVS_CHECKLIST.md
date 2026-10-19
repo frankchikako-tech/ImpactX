@@ -20,6 +20,24 @@ is configured.
 
 Test paths below are relative to `tests/`.
 
+## Phase 2c verification record (2026-10-16, after review fixes; local Windows machine, SQLite, uncommitted)
+
+| Check | Result |
+|---|---|
+| `pytest`, run 1 / run 2 | 317 passed, 4 skipped / 317 passed, 4 skipped |
+| Skipped (PostgreSQL only; **not passes**) | `test_audit.py::test_database_rejects_raw_update_and_delete`; `test_concurrency_postgres.py` (3 tests: contended and simultaneous redemption, independent backends) |
+| `ruff check` / `ruff format --check` | All checks passed / 112 files formatted |
+| `mypy .` (strict) | No issues in 103 source files (after fixing one test typing error) |
+| `makemigrations --check` · `uv lock --check` · `manage.py check` | No changes · consistent · no issues |
+| `check --deploy` (production, email configured; and email-disabled mode) | No issues in both (1 documented silence: HSTS preload) |
+| `collectstatic` (production storage) | Succeeded |
+| `pip-audit --strict` runtime | No known vulnerabilities |
+| `pip-audit --strict` all including dev | **Not completed**: network timeout reaching pypi.org (pip-audit queries an external vulnerability service). Before 2026-10-19 CI audited runtime dependencies only (`--no-dev`); a separate dev-dependency audit step now exists in the `security` job but has **not yet run** |
+
+**PostgreSQL status:** the concurrency and trigger tests have **not executed anywhere**
+(there is no local PostgreSQL, and no CI result has been observed). Cross-connection
+recovery-code concurrency is therefore still **unverified**.
+
 ## Phase 2b verification record (2026-10-11, local Windows machine, SQLite)
 
 | Check | Result |
@@ -84,7 +102,7 @@ Test paths below are relative to `tests/`.
 | V6.4.6 | 3 | Admin can initiate reset without choosing password | ⛔ | Not implemented (admins cannot set passwords anywhere) |
 | V6.5.1 | 2 | Lookup secrets / TOTP usable once | ✅ | Recovery codes: `test_mfa.py::test_recovery_code_signs_in_once_only`, `::test_recovery_code_consumption_is_atomic` (cross-connection concurrency: PostgreSQL CI follow-up, OPERATIONS §12). TOTP: `::test_totp_code_cannot_be_replayed` |
 | V6.5.2 | 2 | Low-entropy lookup secrets hashed with a password hash | ✅ | Codes are 120 bits (≥ 112, so the rule does not demand a password hash) and stored as SHA-256 only: `test_mfa.py::test_recovery_codes_shown_once_and_stored_hashed` |
-| V6.5.3 | 2 | Lookup secrets and TOTP seeds from a CSPRNG | 🟢 | `secrets.choice` (`apps/accounts/mfa.py`); allauth uses `secrets.token_bytes` for TOTP seeds |
+| V6.5.3 | 2 | Lookup secrets and TOTP seeds from a CSPRNG | 🟢 | `secrets.choice` (`apps/accounts/mfa.py`); allauth uses `secrets.token_bytes` for TOTP seeds. Seeds are now **encrypted at rest** (ADR-022; `test_secret_box.py::test_allauth_activation_stores_only_ciphertext`) |
 | V6.5.4 | 2 | Lookup secrets ≥ 20 bits | ✅ | 120 bits (24 × base32) |
 | V6.5.5 | 2 | TOTP lifetime defined | 🟢 | 30 s step, tolerance 0 (`test_settings.py::test_mfa_settings_are_secure`) |
 | V6.5.6 | 3 | Authentication factors revocable | ✅ | Users remove TOTP (non-privileged, with step-up); administrators reset: `test_mfa.py::test_founder_can_enrol_and_then_disable_mfa_with_step_up`, `::test_admin_resets_staff_mfa_with_reason` |
@@ -107,7 +125,7 @@ Test paths below are relative to `tests/`.
 | V7.4.2 | 1 | Disabling an account ends its sessions | ✅ | `test_auth_flows.py::test_suspension_ends_existing_sessions`, `test_access_views.py::test_admin_suspension_ends_target_sessions` |
 | V7.4.3 | 2 | Option to end other sessions after credential change | ✅ | Automatic on password change: `test_auth_flows.py::test_password_change_invalidates_other_sessions` |
 | V7.4.4 | 2 | Visible logout on authenticated pages | ✅ | `test_auth_flows.py::test_every_signed_in_page_offers_sign_out` |
-| V7.4.5 | 2 | Admins can end sessions for a user or all users | 🟡 | Per user, including untracked sessions: `test_sessions.py::test_admin_ends_all_sessions_of_a_user`. All users at once: only by rotating `DJANGO_SECRET_KEY` (OPERATIONS §10) |
+| V7.4.5 | 2 | Admins can end sessions for a user or all users | 🟡 | Per user, including untracked sessions: `test_sessions.py::test_admin_ends_all_sessions_of_a_user`. All users at once: only by rotating `DJANGO_SECRET_KEY` (OPERATIONS §10). Expired and dead sessions purged by `purge_sessions` (`test_purge_sessions.py`); **not scheduled** (D17) |
 | V7.5.1 | 2 | Re-authentication before changing auth attributes | ✅ | Email: `test_auth_flows.py::test_email_change_requires_recent_reauthentication`; password change needs current password |
 | V7.5.2 | 2 | Users can view and end their sessions | ✅ | `test_sessions.py::test_sign_in_is_tracked_and_listed_without_raw_keys`, `::test_user_ends_one_other_session`, `::test_end_other_sessions_includes_untracked_ones`, `::test_session_actions_need_fresh_mfa_for_mfa_users` |
 | V7.5.3 | 3 | Extra authentication for highly sensitive operations | ✅ | Fresh second factor (≤ 5 min) for privileged actions: `test_mfa.py::test_privileged_actions_need_a_recent_second_factor`, `::test_generating_codes_requires_fresh_mfa` |
@@ -146,7 +164,7 @@ Test paths below are relative to `tests/`.
 | V16.4.3 | 2 | Logs sent to a separate system | ⛔ | Requires hosting/log platform (D2) |
 | V16.5.1 | 2 | Generic error messages | ✅ | `test_public.py::test_custom_404_is_safe`, `test_health.py`, `test_rate_limits.py::test_rate_limited_page_is_generic_and_audited` |
 | V16.5.2 | 2 | Secure operation when external resources fail | ✅ | Redis outage → 503: `test_rate_limits.py` |
-| V16.5.3 | 2 | Fail securely (no fail-open) | ✅ | Login refused without rate-limit check: `test_rate_limits.py::test_auth_fails_closed_when_rate_limit_store_is_unavailable`; reset: `::test_password_reset_fails_closed_when_store_is_unavailable` |
+| V16.5.3 | 2 | Fail securely (no fail-open) | ✅ | Login refused without rate-limit check: `test_rate_limits.py::test_auth_fails_closed_when_rate_limit_store_is_unavailable`; undecryptable authenticator secret never authenticates: `test_secret_box.py::test_unreadable_stored_secret_fails_closed_and_is_audited`; email-disabled mode refuses instead of dropping: `test_email_disabled.py` |
 
 ## Other chapters (controls touched so far)
 
@@ -169,14 +187,19 @@ Test paths below are relative to `tests/`.
 | V3.7.2 | 2 | Redirects only to allowlisted destinations | ✅ | `test_auth_flows.py::test_login_ignores_unsafe_redirects` |
 | V11.4.2 | 2 | Approved password hashing (Argon2id) | ✅ | `test_settings.py::test_argon2_is_primary_hasher_outside_tests` |
 | V13.2.3 | 2 | No default service credentials | 🟢 | All service credentials from environment; production fails without them |
-| V13.3.1 | 2 | Secrets management solution | ⛔ | Platform secret manager pending (D2); env-only today |
+| V13.3.1 | 2 | Secrets management solution | ⛔ | Platform secret manager pending (D2). Secrets, including `IMPACTX_MFA_ENCRYPTION_KEYS`, come from env only today; procedures in OPERATIONS §14 |
+| V11.1.1 | 2 | Documented key-management policy and lifecycle | 🟡 | Generation, storage, rotation, backup, retirement and loss procedures in OPERATIONS §14 (ADR-022). Not formally mapped to NIST SP 800-57 |
+| V11.2.2 | 2 | Crypto agility | 🟡 | Versioned ciphertext prefix `ix1:` and `MultiFernet` key lists allow re-keying (`encrypt_mfa_secrets --rotate`); changing algorithm needs a new prefix and migration |
+| V11.3.3 | 2 | Encrypted data protected against modification (authenticated encryption) | ✅ | Fernet (AES-CBC + HMAC-SHA256) for TOTP secrets: `test_secret_box.py::test_tampered_ciphertext_is_rejected`, `::test_wrong_key_cannot_decrypt` |
+| V11.3.5 | 3 | Encrypt-then-MAC when combining cipher and MAC | 🟢 | Fernet specification is encrypt-then-MAC (library property, not separately tested) |
+| V11.1.2 | 2 | Cryptographic inventory | ⛔ | Not maintained as a document yet (Argon2id, SHA-256 recovery codes, HMAC handles, Fernet, TLS) |
 | V13.4.2 | 2 | Debug disabled in production | ✅ | `test_settings.py::test_production_refuses_unsafe_configuration` (DJANGO_DEBUG case) |
 | V14.2.1 | 1 | No sensitive data in URLs | 🟡 | Credentials only in POST bodies. Reset and confirmation keys necessarily arrive in emailed URLs; allauth moves the reset key out of the URL into the session on first use |
 | V14.3.1 | 1 | Client data cleared on logout | ✅ | `Clear-Site-Data`: `test_auth_flows.py::test_logout_clears_site_data` |
 | V14.3.2 | 2 | `Cache-Control: no-store` for sensitive pages | ✅ | `test_security_headers.py::test_authenticated_responses_are_not_cached` |
 | V15.3.1 | 1 | Return only required fields | 🟡 | Directory query limits columns (`.only(...)`); no API yet |
 | V15.3.3 | 2 | Mass-assignment countermeasures | ✅ | See V8.2.3 |
-| V15.3.4 | 2 | Original client IP from trusted fields only | ✅ | `test_rate_limits.py::test_spoofed_forwarded_for_header_does_not_evade_ip_limit` |
+| V15.3.4 | 2 | Original client IP from trusted fields only | ✅ | Count 0 ignores X-Forwarded-For; count N uses the N-th address from the right; inconsistent settings flagged by deploy checks: `test_proxy.py`, `test_rate_limits.py::test_spoofed_forwarded_for_header_does_not_evade_ip_limit`. Correct count for the platform undecided (D13) |
 
 Phase 1 controls not repeated above (health endpoints, AI gateway, landing-page content
 rules, deploy checks) remain as tested in Phase 1; see the test files.

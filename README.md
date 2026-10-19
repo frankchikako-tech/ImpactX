@@ -45,6 +45,11 @@ verification (after verifying their identity):
 `uv run python manage.py reset_mfa --email <address> --reason "<how identity was verified>"`.
 See [docs/OPERATIONS.md](docs/OPERATIONS.md) §9.
 
+Operator commands: `manage.py purge_sessions [--dry-run]` (session hygiene; not
+scheduled yet) and `manage.py encrypt_mfa_secrets [--check|--rotate]` (authenticator
+secret encryption; production needs `IMPACTX_MFA_ENCRYPTION_KEYS`, see OPERATIONS §14).
+Production also needs explicit email settings or `IMPACTX_EMAIL_DISABLED=true` (§15).
+
 | Path | What |
 |---|---|
 | `/account/login/` | Sign in (email + password; verified email required) |

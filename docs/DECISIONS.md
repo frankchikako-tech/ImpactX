@@ -290,6 +290,70 @@ once per kind per window (1 h for new networks and MFA failures, 6 h for failed 
 recovery-code use and MFA reset always). Messages contain no IP addresses, codes, keys or
 secrets. Sent, skipped and failed outcomes are all audited. Production default: off.
 
+## ADR-022 Authenticator secrets encrypted at rest — Accepted (Phase 2c)
+
+**Context.** allauth stores TOTP secrets through `MFAAdapter.encrypt`/`decrypt`. We
+verified in the installed 65.19.7 source that the only active call sites are
+`TOTP.activate` (encrypt) and `TOTP.validate_code` (decrypt); the default hooks are
+no-ops, so secrets were stored in plaintext (D14).
+**Decision.**
+- `apps/accounts/secret_box.py`: Fernet (AES-128-CBC with HMAC-SHA256, authenticated)
+  via `cryptography`'s `MultiFernet`. Stored format `ix1:<token>`; the prefix prevents
+  double encryption and marks legacy plaintext.
+- Keys: `IMPACTX_MFA_ENCRYPTION_KEYS` (comma-separated, **newest first**), separate from
+  `DJANGO_SECRET_KEY`. The first key encrypts, all keys decrypt, so rotation never
+  locks users out.
+- Production refuses to start with no keys, an invalid key, or the non-production key.
+  Development and test fall back to `NON_PRODUCTION_MFA_KEY`, derived from a public
+  label, which protects nothing by design. Reusing `DJANGO_SECRET_KEY` is impossible
+  by construction (a Fernet key is 44 characters; the secret key must be at least 50).
+- **Fail closed:** plaintext, tampered or undecryptable values never authenticate. The
+  form returns the generic "incorrect code"; the event is audited as
+  `mfa.secret_unavailable` and logged at ERROR, without content.
+- Migration `accounts/0003_encrypt_mfa_secrets` encrypts existing plaintext secrets,
+  idempotently. The `encrypt_mfa_secrets` command offers `--check` (exits non-zero if
+  action is needed) and `--rotate` (re-encrypt under the newest key). Both are audited
+  (`mfa.secrets_maintained`) with counts only.
+**Consequences.** Losing **all** keys makes every authenticator unusable; each user would
+need an MFA reset and re-enrolment (OPERATIONS §14). Keys must be backed up separately
+from database backups. A database backup without the keys no longer exposes TOTP seeds.
+
+## ADR-023 Email must be configured explicitly, or explicitly disabled — Accepted (Phase 2c)
+
+**Decision.** Production requires `EMAIL_HOST` (not localhost) and a valid, non-local
+`DEFAULT_FROM_EMAIL` (`EMAIL_HOST_USER` and `EMAIL_HOST_PASSWORD` together or neither),
+**or** `IMPACTX_EMAIL_DISABLED=true`. In disabled mode: registration and security
+notifications must be off (startup error otherwise). allauth's change notifications
+(password changed or reset, email changed, authenticator added or removed) cannot be
+delivered: `AccountAdapter.send_notification_mail` records each as `notify.skipped`
+(reason `email_disabled`) and lets the change itself complete. POSTs to
+email-dependent endpoints (password reset, email management, signup) are refused up
+front with an audited 503 for every input, so the refusal is not an
+account-existence oracle. Any other send attempt raises `EmailDeliveryDisabledError`,
+which becomes the same audited 503. Nothing is dropped without a record. The previous
+localhost fallback is gone.
+
+## ADR-024 Trusted-proxy safety without guessing the platform — Accepted (Phase 2c)
+
+**Decision.** allauth resolves client IPs: with `ALLAUTH_TRUSTED_PROXY_COUNT=N>0` it
+takes the N-th address from the right of `X-Forwarded-For` (the one our own proxy
+appended); with 0 it uses `REMOTE_ADDR` and ignores forwarding headers. Production
+accepts only 0–3. Deploy checks flag contradictions: `impactx.W002` (TLS proxy trusted
+but count 0: per-IP limits become global), `impactx.W003` (count > 0 but proxy HTTPS
+not trusted), `impactx.W004` (a verbatim client-IP header is configured).
+**Not decided here:** the correct count. It depends on the hosting platform (D13).
+**Known behaviour:** when the header has fewer hops than configured (traffic bypassing
+the proxy), allauth raises `ImproperlyConfigured`, so the app must be reachable **only**
+through the proxy. Audit IP resolution falls back to `REMOTE_ADDR` instead of failing.
+
+## ADR-019 amendment — session maintenance (Phase 2c)
+
+`manage.py purge_sessions [--dry-run]` removes expired sessions, tracking rows whose
+session is gone, and sessions that can no longer authenticate (password changed,
+account suspended, user deleted). It never touches active sessions, is idempotent, and
+is audited (`session.purged`, counts only). **No scheduler is configured yet**; until one
+is, it runs only when an operator runs it (OPERATIONS §13).
+
 ---
 
 ## Open decisions (owner input required)
@@ -305,10 +369,14 @@ secrets. Sent, skipped and failed outcomes are all audited. Production default: 
 | D7 | Eligibility criteria and the relationship with BYU-Pathway (naming, any endorsement) | Public copy must not imply endorsement | Copy says "starting with BYU-Pathway students in Nigeria" only |
 | D8 | Funding programme terms (source of funds, regulation, who decides) | Fund stage copy and workflows | Copy states funding is not currently offered |
 | D9 | AI provider and data-processing terms | Phase 6 | Disabled |
-| D10 | ~~Initial Git commit~~ / remote | Commit `029dfad` done locally; remote not yet chosen | No remote configured |
+| D10 | Git remote: repository visibility and collaborator access | `origin` → `github.com/frankchikako-tech/ImpactX` exists; `9466071` was pushed 2026-10-11 (local reflog) and Dependabot is active. Whether the repository is private and who can access it is **unverified** | Local commits `029dfad`, `cd8eba3`, `9466071`; Phase 2c uncommitted |
 | D11 | Enable the breached-password check: approve HIBP range API (third party) or fund a local corpus | ASVS 6.2.12 | Built, **off** (`IMPACTX_BREACHED_PASSWORD_CHECK=off`), ADR-020 |
 | D12 | ~~Session inactivity timeout~~ | Implemented with defaults 30 min / 15 min privileged (ADR-019); confirm or adjust | Configurable via env |
-| D13 | Number of trusted reverse proxies on the chosen platform (`ALLAUTH_TRUSTED_PROXY_COUNT`) | A wrong value lets clients spoof IPs, evade rate limits and skew detection | 0 (trust none) |
-| D14 | Encrypt TOTP secrets at rest (allauth `MFAAdapter.encrypt`) with a dedicated key: key storage, rotation and backup | A database leak currently exposes TOTP seeds | Stored unencrypted (allauth default) |
+| D13 | Number of trusted reverse proxies on the chosen platform (`ALLAUTH_TRUSTED_PROXY_COUNT`) | A wrong value lets clients spoof IPs, evade rate limits and skew detection | 0 (trust none); range-checked 0–3; deploy checks flag contradictions (ADR-024) |
+| D14 | ~~Encrypt TOTP secrets~~ → **where the keys live** | Implemented (ADR-022); the secret manager holding `IMPACTX_MFA_ENCRYPTION_KEYS` depends on D2 | Env var; keys required in production |
+| D17 | Scheduler for `purge_sessions` (platform cron, a worker, or similar) | Expired sessions accumulate until purged | Not scheduled; run manually |
+| D18 | Choose real email configuration or explicit disabled mode for the first deployment | ADR-023 forces an explicit choice | Neither configured |
+| D19 | Audit-log retention period and IP-address retention, reconciled with the append-only trigger (archive or partition-drop procedure under a separate DB role) | OPERATIONS §3 drafts 12 months, but the trigger blocks every DELETE, so the policy cannot currently be met | Kept indefinitely; legal input needed (D6) |
+| D20 | Independent security review and penetration test before real users | All current evidence comes from the project's own tests | Not scheduled |
 | D15 | Enable security notification emails once D4 is resolved | Users learn of suspicious activity | Off in production; events audited |
-| D16 | Reviewer role and MFA: require MFA for reviewers when review features ship (Phase 4) | Reviewers will see private evidence | Reviewer has no privileges yet |
+| D16 | MFA policy for non-staff roles: founders, mentors, partners and reviewers (reviewers at minimum before Phase 4 review features) | Founders' private data and reviewers' access to evidence; ASVS 6.3.3 (L2) | MFA mandatory only for Staff and Administrator; optional for everyone else |

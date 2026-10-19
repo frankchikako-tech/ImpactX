@@ -451,4 +451,8 @@ def test_step_up_window_is_enforced_by_time(make_user, settings):
 def test_add_totp_helper_is_synthetic(make_user):
     user = make_user("plain@example.test")
     add_totp(user)
-    assert Authenticator.objects.get(user=user).data["secret"] == TOTP_SECRET
+    from apps.accounts.secret_box import decrypt
+
+    stored = Authenticator.objects.get(user=user).data["secret"]
+    assert stored != TOTP_SECRET, "stored encrypted, never in plaintext"
+    assert decrypt(stored) == TOTP_SECRET

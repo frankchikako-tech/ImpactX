@@ -53,6 +53,31 @@ class AccountAdapter(DefaultAccountAdapter):
             grant_role_by_system(user, Role.FOUNDER, reason="self-registration")
         return user
 
+    def send_notification_mail(
+        self,
+        template_prefix: str,
+        user: Any,
+        context: dict[str, Any] | None = None,
+        email: str | None = None,
+    ) -> None:
+        """allauth's security notifications (password changed or reset, email
+        changed, authenticator added or removed). In email-disabled mode they cannot
+        be delivered; record that explicitly instead of dropping them (ADR-023)."""
+        if settings.EMAIL_DISABLED:
+            record(
+                EventType.NOTIFICATION_SKIPPED,
+                Outcome.FAILURE,
+                request=getattr(self, "request", None),
+                target_type="user",
+                target_public_id=getattr(user, "public_id", None),
+                metadata={
+                    "kind": template_prefix.rsplit("/", 1)[-1][:60],
+                    "reason": "email_disabled",
+                },
+            )
+            return
+        super().send_notification_mail(template_prefix, user, context, email)
+
     def send_password_reset_mail(self, user: Any, email: str, context: dict[str, Any]) -> None:
         super().send_password_reset_mail(user, email, context)
         # Recorded only for existing accounts; the HTTP response is identical

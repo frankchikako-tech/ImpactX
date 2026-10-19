@@ -26,6 +26,21 @@ PASSWORD = "synthetic-Passw0rd-for-tests"
 TOTP_SECRET = "JBSWY3DPEHPK3PXPJBSWY3DPEHPK3PXP"
 
 
+def pytest_sessionstart(session: pytest.Session) -> None:
+    """In CI's PostgreSQL job, refuse to run on any other database: otherwise the
+    PostgreSQL-only tests would silently skip and the job would still pass."""
+    import os
+
+    if os.environ.get("IMPACTX_REQUIRE_POSTGRES") == "1":
+        from django.db import connection
+
+        if connection.vendor != "postgresql":
+            raise pytest.UsageError(
+                "IMPACTX_REQUIRE_POSTGRES=1 but the test database is "
+                f"{connection.vendor!r}; check DATABASE_URL."
+            )
+
+
 @pytest.fixture(autouse=True)
 def _isolate_cache():
     """Rate-limit counters live in the cache; never let them leak between tests."""
@@ -40,8 +55,11 @@ def client() -> Client:
 
 
 def add_totp(user: User, secret: str = TOTP_SECRET) -> Authenticator:
+    """Store the secret exactly as allauth would: encrypted via the MFA adapter."""
+    from apps.accounts.secret_box import encrypt
+
     return Authenticator.objects.create(
-        user=user, type=Authenticator.Type.TOTP, data={"secret": secret}
+        user=user, type=Authenticator.Type.TOTP, data={"secret": encrypt(secret)}
     )
 
 

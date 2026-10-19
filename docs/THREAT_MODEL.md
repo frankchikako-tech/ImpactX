@@ -1,6 +1,6 @@
 # ImpactX threat model
 
-Version 0.3, 2026-10-11 (Phase 2b: privileged-account hardening). Method: asset- and boundary-driven, using STRIDE
+Version 0.4, 2026-10-16 (Phase 2c: verification and hardening closure). Method: asset- and boundary-driven, using STRIDE
 prompts per boundary. Review at the start of every phase and whenever a new trust
 boundary appears (file uploads, AI provider, payments, partner integrations).
 
@@ -71,6 +71,9 @@ like this are authorisation bugs, not cryptographic failures.
 | MFA bypass via alternate routes (admin, reset, reused session) | Enforcement in `permissions_of`, not per view; reset never signs in | Implemented (`test_mfa.py::test_no_alternate_route_bypasses_mfa`, `::test_password_reset_does_not_bypass_mfa`) |
 | TOTP or recovery-code replay / brute force | Used TOTP codes blocked per step; atomic single-use recovery codes; shared MFA rate limit (8 per 15 min) | Implemented (`test_mfa.py`); cross-connection concurrency is a PostgreSQL CI follow-up |
 | Support-desk social engineering for MFA reset | Reset only by another administrator, with a recorded identity-check reason; grants nothing; ends sessions; notifies the user | Implemented (process: OPERATIONS §9) |
+| Database leak exposing TOTP seeds | Fernet encryption with a dedicated key (ADR-022); fail closed on unreadable values | Implemented (`test_secret_box.py`); key storage depends on D2 |
+| Global login lockout behind a proxy (all clients share the proxy IP) | Deploy check `impactx.W002`; range-checked proxy count | Partial: correct count needs the platform (D13) |
+| Silent email failure blocking verification/recovery | Production requires explicit email config or explicit disabled mode (ADR-023) | Implemented (`test_settings.py`, `test_email_disabled.py`) |
 | Phishing of TOTP codes (real-time relay) | Not prevented by TOTP. WebAuthn/passkeys would be | **Residual**; WebAuthn is a future option |
 
 ### 4.2 Broken authorisation, IDOR, cross-tenant leakage (A2–A4, B8, B9)
@@ -172,8 +175,10 @@ user data · no production data in dev or staging. **Status: Planned / Process**
 
 ## 5. Residual risks (accepted for now)
 
-1. **TOTP is phishable** by real-time relay, and TOTP secrets are stored unencrypted
-   (D14). MFA is optional for non-privileged roles.
+1. **TOTP is phishable** by real-time relay. TOTP secrets are now encrypted at rest
+   (ADR-022), but the key lives in the same runtime environment as the database
+   credentials until a secret manager exists (D2/D14), and losing all keys forces
+   MFA re-enrolment. MFA is optional for non-privileged roles.
 2. **Audit records are tamper-resistant, not tamper-proof.** A database owner can drop the
    trigger; there is no off-database copy until log shipping is configured (D2).
 3. **Redis outage = authentication outage** (deliberate fail-closed, ADR-015).

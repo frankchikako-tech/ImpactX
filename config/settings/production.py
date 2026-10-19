@@ -7,7 +7,12 @@ environment variables and IMPACTX_ENVIRONMENT=staging.
 
 from __future__ import annotations
 
-from django.core.exceptions import ImproperlyConfigured
+from email.utils import parseaddr
+
+from django.core.exceptions import ImproperlyConfigured, ValidationError
+from django.core.validators import validate_email
+
+from apps.accounts.secret_box import validate_keys
 
 from .base import *  # noqa: F403
 from .base import (
@@ -15,9 +20,11 @@ from .base import (
     BREACHED_PASSWORD_CHECK,
     DATABASES,
     PRIVILEGED_SESSION_IDLE_TIMEOUT,
+    SECURITY_NOTIFICATIONS_ENABLED,
     SESSION_IDLE_TIMEOUT,
+    SIGNUP_ENABLED,
 )
-from .env import env_bool, env_int, env_list, env_required, env_str
+from .env import NON_PRODUCTION_MFA_KEY, env_bool, env_int, env_list, env_required, env_str
 
 ENVIRONMENT = env_str("IMPACTX_ENVIRONMENT") or "production"
 if ENVIRONMENT not in {"staging", "production"}:
@@ -71,7 +78,20 @@ CACHES = {
 # unless the platform documents exactly how many hops it adds; a wrong value lets
 # clients spoof their IP and evade rate limits.
 ALLAUTH_TRUSTED_PROXY_COUNT = env_int("ALLAUTH_TRUSTED_PROXY_COUNT", 0)
+if not 0 <= ALLAUTH_TRUSTED_PROXY_COUNT <= 3:
+    raise ImproperlyConfigured("ALLAUTH_TRUSTED_PROXY_COUNT must be between 0 and 3.")
 ACCOUNT_DEFAULT_HTTP_PROTOCOL = "https"
+
+# ------------------------------------------- authenticator-secret encryption (ADR-022)
+# No fallback here: production must provide its own keys (newest first).
+MFA_ENCRYPTION_KEYS = env_list("IMPACTX_MFA_ENCRYPTION_KEYS")
+validate_keys(MFA_ENCRYPTION_KEYS)
+if NON_PRODUCTION_MFA_KEY in MFA_ENCRYPTION_KEYS:
+    raise ImproperlyConfigured(
+        "The non-production MFA encryption key is not allowed in production."
+    )
+# Reuse of DJANGO_SECRET_KEY is impossible by construction: Fernet keys are exactly
+# 44 characters, and DJANGO_SECRET_KEY must be at least 50 (checked above).
 
 # --------------------------------------------------------- Phase 2b guard rails
 if SESSION_IDLE_TIMEOUT <= 0 or PRIVILEGED_SESSION_IDLE_TIMEOUT <= 0:
@@ -109,20 +129,54 @@ STORAGES = {
 }
 
 # ---------------------------------------------------------------------------- email
-# Transactional email is not used until Phase 2 (account verification). The
-# provider choice and credentials are pending; see docs/DECISIONS.md.
-MAILERS = {
-    "default": {
-        "BACKEND": "django.core.mail.backends.smtp.EmailBackend",
-        "OPTIONS": {
-            "host": env_str("EMAIL_HOST") or "localhost",
-            "port": env_int("EMAIL_PORT", 587),
-            "username": env_str("EMAIL_HOST_USER") or "",
-            "password": env_str("EMAIL_HOST_PASSWORD") or "",
-            "use_tls": True,
-            "timeout": 10,
-        },
+# Fail closed (ADR-023): either an explicit, real email configuration or an
+# explicit "email disabled" mode. Never a silent localhost/placeholder fallback.
+EMAIL_DISABLED = env_bool("IMPACTX_EMAIL_DISABLED", False)
+_LOCAL_HOSTS = {"localhost", "127.0.0.1", "::1", "0.0.0.0"}  # noqa: S104 - values rejected, not bound
+
+if EMAIL_DISABLED:
+    if SIGNUP_ENABLED:
+        raise ImproperlyConfigured(
+            "Registration needs email: IMPACTX_EMAIL_DISABLED forbids signup."
+        )
+    if SECURITY_NOTIFICATIONS_ENABLED:
+        raise ImproperlyConfigured(
+            "IMPACTX_EMAIL_DISABLED forbids IMPACTX_SECURITY_NOTIFICATIONS_ENABLED."
+        )
+    # Any attempt to send raises a clear operational error (never a silent drop).
+    MAILERS: dict[str, dict[str, object]] = {
+        "default": {"BACKEND": "apps.core.mail.DisabledEmailBackend"}
     }
-}
-DEFAULT_FROM_EMAIL = env_str("DEFAULT_FROM_EMAIL") or "no-reply@localhost"
+    DEFAULT_FROM_EMAIL = "email-disabled@invalid"
+    # allauth's change notifications are not sent in this mode; AccountAdapter
+    # records each one as notify.skipped (reason email_disabled) instead.
+else:
+    _host = env_required("EMAIL_HOST")
+    if _host.lower() in _LOCAL_HOSTS:
+        raise ImproperlyConfigured("EMAIL_HOST must be a real mail server, not localhost.")
+    DEFAULT_FROM_EMAIL = env_required("DEFAULT_FROM_EMAIL")
+    _sender = parseaddr(DEFAULT_FROM_EMAIL)[1]
+    try:
+        validate_email(_sender)
+    except ValidationError:
+        raise ImproperlyConfigured("DEFAULT_FROM_EMAIL must be a valid sender address.") from None
+    if _sender.rsplit("@", 1)[-1].lower() in _LOCAL_HOSTS:
+        raise ImproperlyConfigured("DEFAULT_FROM_EMAIL must not use a local domain.")
+    _user = env_str("EMAIL_HOST_USER") or ""
+    _password = env_str("EMAIL_HOST_PASSWORD") or ""
+    if bool(_user) != bool(_password):
+        raise ImproperlyConfigured("Set both EMAIL_HOST_USER and EMAIL_HOST_PASSWORD, or neither.")
+    MAILERS = {
+        "default": {
+            "BACKEND": "django.core.mail.backends.smtp.EmailBackend",
+            "OPTIONS": {
+                "host": _host,
+                "port": env_int("EMAIL_PORT", 587),
+                "username": _user,
+                "password": _password,
+                "use_tls": True,
+                "timeout": 10,
+            },
+        }
+    }
 SERVER_EMAIL = DEFAULT_FROM_EMAIL

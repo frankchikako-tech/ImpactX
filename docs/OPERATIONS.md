@@ -179,15 +179,97 @@ the check is being skipped (fail open). Other password rules still apply.
 
 ## 12. CI follow-up: PostgreSQL behaviour is not yet proven
 
-All local tests ran on SQLite. The following run on PostgreSQL only in CI, which has
-**never run** because no remote exists:
-- the audit append-only trigger test (`tests/test_audit.py::test_database_rejects_raw_update_and_delete`, skipped locally);
-- row locking in `revoke_role` (`select_for_update` is a no-op on SQLite);
-- concurrent recovery-code consumption across connections (the conditional UPDATE is
-  atomic on both databases, but cross-connection behaviour has only been reasoned about,
-  not tested);
-- JSON-field lookups used by detection (`metadata__identifier_hash`).
+All local tests run on SQLite. A remote now exists and `9466071` was pushed (local
+reflog), but **no CI result has been observed locally**: whether the `Tests (PostgreSQL)`
+job ran or passed is unknown. These tests run only on PostgreSQL and are **skipped**
+locally (a skip is not a pass):
+- `tests/test_audit.py::test_database_rejects_raw_update_and_delete` (append-only trigger);
+- `tests/test_concurrency_postgres.py` (Phase 2c): one recovery code redeemed from two
+  independent connections, contended (row lock held) and simultaneous (barrier); plus a
+  check that each worker has its own PostgreSQL backend.
 
-**Action when a remote exists:** push, confirm the `Tests (PostgreSQL)` job passes, and add
-a concurrency test that consumes one recovery code from two database connections at once
-(PostgreSQL only).
+Also exercised only on PostgreSQL in CI: migrations including the trigger, row locking in
+`revoke_role`, and the detection JSON lookup (`metadata__identifier_hash`).
+The `Tests (PostgreSQL)` job sets `IMPACTX_REQUIRE_POSTGRES=1`, so it **aborts** rather
+than silently skipping if it is not really running on PostgreSQL, and runs `pytest -rs`,
+so any skip is listed in the log. On that job the expected skip list is **empty**.
+
+**Action:** open the GitHub Actions run for the commit containing these tests. Confirm the
+`Tests (PostgreSQL)` job succeeded and that its log shows
+`tests/test_audit.py::test_database_rejects_raw_update_and_delete` and all three
+`tests/test_concurrency_postgres.py` tests ran (no `SKIPPED` lines). Record the run URL
+and date in `docs/ASVS_CHECKLIST.md`. In the same run, check that the
+`Dependency audit & deploy checks` job's two audit steps (runtime, and development
+dependencies) both pass.
+
+**Dependency-update pull requests.** Dependabot proposed `astral-sh/setup-uv` 10.2.0 →
+10.3.0 (branch `dependabot/github_actions/astral-sh/setup-uv-10.3.0`, commit `136174c`,
+based on `9466071`). 10.3.0 was published 2026-10-09, inside the 14-day cooldown
+(ADR-005) until 2026-10-23. Before merging, confirm the pinned SHA matches the upstream
+`v10.3.0` tag, and rebase onto the Phase 2c commit (both touch `ci.yml`). A CI run on that
+branch does not verify Phase 2c: it lacks the Phase 2c tests.
+
+## 13. Session maintenance (ADR-019)
+
+`uv run python manage.py purge_sessions` removes expired sessions, stale tracking rows
+and sessions that can no longer authenticate. `--dry-run` reports counts only. Safe to
+run any number of times; it never ends an active session. Each run is audited
+(`session.purged`). Sessions that exceeded the idle timeout but were never used again are
+**not** removed until their absolute expiry (at most 12 h): the idle limit is enforced on
+the next request, not by this command.
+
+**Not scheduled yet (D17).** Once a platform exists, run it at least daily, for example
+with a platform cron job (`0 3 * * *  manage.py purge_sessions`) or a scheduled worker task.
+Alert if the command fails or if `session.purged` events stop appearing. Until then,
+expired sessions accumulate and are removed only when someone runs the command.
+
+## 14. Authenticator-secret encryption keys (ADR-022)
+
+**Generate** (on a trusted machine; never paste keys into chat, tickets or the repo):
+`uv run python -c "from cryptography.fernet import Fernet; print(Fernet.generate_key().decode())"`
+
+**Store** in the platform secret manager as `IMPACTX_MFA_ENCRYPTION_KEYS` (D2/D14), with
+access limited to the deploy pipeline and two named operators.
+
+**Back up** the keys **separately** from database backups (for example an offline
+encrypted vault entry). A database backup restored without its keys leaves every
+authenticator unusable.
+
+**First deployment / existing data:** run migrations (`accounts.0003_encrypt_mfa_secrets`
+encrypts any plaintext secrets), then `manage.py encrypt_mfa_secrets --check`. It must exit 0.
+The migration runs in one transaction on PostgreSQL, so a crash rolls it back entirely.
+It does **not** fail on rows it cannot decrypt (it counts and logs them), which is why
+`--check` is a mandatory deploy gate.
+
+**Mixed-version rollout caveat:** code from before Phase 2c cannot read `ix1:` values.
+During a rolling deploy, any old instance still serving after the migration would fail
+MFA verification for migrated users (and raise errors). Deploy with no overlap (stop old
+instances before migrating, or migrate in a release step that completes before old
+instances receive traffic), and expect brief MFA failures if overlap is unavoidable.
+
+**Rotate** (yearly, or immediately if a key may be exposed):
+1. Generate a new key and set `IMPACTX_MFA_ENCRYPTION_KEYS=<new>,<old>`; deploy.
+2. `manage.py encrypt_mfa_secrets --rotate`, then `--check` (must exit 0).
+3. Remove the old key: `IMPACTX_MFA_ENCRYPTION_KEYS=<new>`; deploy.
+4. Keep the retired key in the offline vault until the oldest database backup encrypted
+   under it has expired, then destroy it.
+
+**Lost key or undecryptable secrets** (alert: `mfa.secret_unavailable` or a failing
+`--check`): affected users cannot complete MFA (fail closed). Restore the key from the
+vault if possible. Otherwise reset MFA for affected users (console or `reset_mfa`,
+OPERATIONS §9) and have them re-enrol. Never "fix" this by disabling MFA enforcement.
+
+## 15. Email configuration modes (ADR-023)
+
+Production starts only with either a real provider (`EMAIL_HOST`, `DEFAULT_FROM_EMAIL`,
+credentials) or `IMPACTX_EMAIL_DISABLED=true`. In disabled mode, password reset, email
+changes (including verification resend) and signup return an audited 503
+(`system.email_unavailable`) with a message asking users to contact the team, and
+registration cannot be enabled. Security notifications that cannot be delivered are
+recorded as `notify.skipped` (reason `email_disabled` or `channel_not_configured`), never
+silently dropped. **There is then no password-recovery path at all**:
+self-service reset needs email, and administrators deliberately cannot set passwords
+(ASVS V6.4.6 is not implemented). A user who forgets their password stays locked out
+until email is configured. MFA recovery (recovery codes, admin reset) still works.
+Choose a provider (D4) before inviting users; treat disabled mode as suitable only for
+an internal staff-only environment.

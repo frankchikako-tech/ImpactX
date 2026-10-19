@@ -180,6 +180,15 @@ request → PrivilegedSessionMiddleware sets user._impactx_session_mfa
   PrivilegedSession (both need sessions, auth, allauth records and messages;
   `tests/test_settings.py` pins the order).
 
+### Hardening closure (Phase 2c, ADR-022 to ADR-024)
+
+- `apps/accounts/secret_box.py`: Fernet/MultiFernet encryption of TOTP secrets through
+  allauth's `MFAAdapter.encrypt`/`decrypt` hooks; `ix1:` prefix; fail closed.
+  Migration `accounts/0003` plus the `encrypt_mfa_secrets` command.
+- `apps/core/mail.py` and `EmailAvailabilityMiddleware`: explicit email-disabled mode.
+- `apps/core/checks.py`: deploy checks for proxy consistency (W002–W004).
+- `purge_sessions` command for session hygiene (not scheduled; D17).
+
 ### Sessions
 
 Server-side database sessions. `HttpOnly`, `SameSite=Lax`, `Secure` with the `__Host-`

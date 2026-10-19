@@ -6,6 +6,8 @@ never given defaults here; environment-specific modules decide what is required.
 
 from __future__ import annotations
 
+import base64
+import hashlib
 import os
 
 from django.core.exceptions import ImproperlyConfigured
@@ -55,3 +57,10 @@ def env_list(name: str, default: list[str] | None = None) -> list[str]:
     if raw is None:
         return list(default or [])
     return [item.strip() for item in raw.split(",") if item.strip()]
+
+
+# A deterministic key for development and tests ONLY. It is derived from a public
+# label, so it protects nothing; production settings refuse to start with it.
+NON_PRODUCTION_MFA_KEY = base64.urlsafe_b64encode(
+    hashlib.sha256(b"impactx-NON-PRODUCTION-mfa-encryption-key").digest()
+).decode("ascii")

@@ -13,7 +13,7 @@ import dj_database_url
 import django_stubs_ext
 from django.utils.csp import CSP
 
-from .env import env_bool, env_int, env_list, env_str
+from .env import NON_PRODUCTION_MFA_KEY, env_bool, env_int, env_list, env_str
 
 # Allows generic annotations such as admin.ModelAdmin[User] at runtime.
 django_stubs_ext.monkeypatch()
@@ -54,6 +54,7 @@ INSTALLED_APPS = [
 MIDDLEWARE = [
     "apps.core.middleware.RequestIDMiddleware",
     "apps.core.middleware.SharedStoreUnavailableMiddleware",
+    "apps.core.middleware.EmailAvailabilityMiddleware",
     "django.middleware.security.SecurityMiddleware",
     "whitenoise.middleware.WhiteNoiseMiddleware",
     "django.middleware.csp.ContentSecurityPolicyMiddleware",
@@ -214,6 +215,10 @@ MFA_PASSKEY_LOGIN_ENABLED = False
 # MFA counts as fresh for privileged actions for this long (step-up window).
 MFA_STEP_UP_MAX_AGE = 5 * 60
 RECOVERY_CODE_COUNT = 10
+# Fernet keys for authenticator secrets at rest (ADR-022), newest first. Separate
+# from SECRET_KEY. Production requires real keys; elsewhere a clearly labelled
+# non-production key is used when none are set.
+MFA_ENCRYPTION_KEYS: list[str] = env_list("IMPACTX_MFA_ENCRYPTION_KEYS") or [NON_PRODUCTION_MFA_KEY]
 
 # ---------------------------------------------------------- sessions (ADR-019)
 USERSESSIONS_TRACK_ACTIVITY = False  # sessions are recorded at sign-in, not on every request
@@ -234,6 +239,10 @@ BREACHED_PASSWORD_MAX_LOOKUPS_PER_MINUTE = env_int("IMPACTX_BREACHED_PASSWORD_MA
 # Emails to users about new-source sign-ins, lockouts and MFA changes. Off unless an
 # approved, configured email provider exists (D4). Events are audited either way.
 SECURITY_NOTIFICATIONS_ENABLED = env_bool("IMPACTX_SECURITY_NOTIFICATIONS_ENABLED", False)
+
+# Explicit "no email" mode (ADR-023). Production requires either this or a real
+# email configuration. Development and tests always have a local email backend.
+EMAIL_DISABLED = False
 
 # ----------------------------------------------------------------------- sessions
 SESSION_ENGINE = "django.contrib.sessions.backends.db"
